@@ -171,6 +171,11 @@ export const BukuKasBesarView: React.FC = () => {
   const totalSemuaPengeluaran = totalPengeluaranStok + totalPengeluaranOperasional;
   const saldoKasBesarAkhir = totalSemuaPenerimaan - totalSemuaPengeluaran;
 
+  // Total Keuntungan Penjualan (Hanya untuk Super Admin)
+  const totalKeuntunganSuperAdmin = useMemo(() => {
+    return transactions.reduce((sum, tx) => sum + (tx.totalProfit || 0), 0);
+  }, [transactions]);
+
   // 2. Rekapitulasi Kas Besar per Bulan (Monthly Summary)
   const monthlySummaries = useMemo(() => {
     const map = new Map<string, {
@@ -352,8 +357,8 @@ export const BukuKasBesarView: React.FC = () => {
         </div>
       </div>
 
-      {/* 4 Financial Position Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      {/* Financial Position Cards - Keuntungan HANYA DILIHAT SUPER ADMIN */}
+      <div className={`grid grid-cols-1 sm:grid-cols-2 ${isSuperAdmin ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-3 sm:gap-4`}>
         
         {/* Card 1: Saldo Kas Besar Induk */}
         <div className="bg-slate-900 border border-indigo-900/40 p-4 rounded-2xl relative overflow-hidden shadow-inner">
@@ -430,6 +435,26 @@ export const BukuKasBesarView: React.FC = () => {
             Operasional lain: {formatRupiah(totalPengeluaranOperasional)}
           </span>
         </div>
+
+        {/* Card 5: Total Keuntungan (Laba Bersih Penjualan) - KHUSUS SUPER ADMIN */}
+        {isSuperAdmin && (
+          <div className="bg-slate-900 border border-cyan-900/40 p-4 rounded-2xl relative overflow-hidden">
+            <div className="flex items-center justify-between">
+              <span className="text-cyan-400 text-xs font-bold flex items-center gap-1">
+                <TrendingUp className="w-4 h-4" /> Keuntungan (Laba)
+              </span>
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800">
+                Super Admin
+              </span>
+            </div>
+            <p className="text-xl sm:text-2xl font-extrabold text-cyan-400 mt-2 font-mono">
+              {formatRupiah(totalKeuntunganSuperAdmin)}
+            </p>
+            <span className="text-[11px] text-slate-400 mt-1 block">
+              Akumulasi laba bersih penjualan
+            </span>
+          </div>
+        )}
 
       </div>
 

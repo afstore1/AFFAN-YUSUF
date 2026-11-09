@@ -45,6 +45,8 @@ export const BukuKasUmumView: React.FC = () => {
     addCashEntry, 
   } = usePos();
 
+  const isSuperAdmin = currentUser?.role === 'super_admin';
+
   // Filters
   const [dateFilter, setDateFilter] = useState<'all' | 'today' | '7days' | '30days'>('all');
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
@@ -315,14 +317,14 @@ export const BukuKasUmumView: React.FC = () => {
     setTimeout(() => setFeedbackMessage(''), 3500);
   };
 
-  // Export to CSV with strictly the requested columns
+  // Export to CSV with strictly the requested columns (Keuntungan hanya untuk Super Admin)
   const handleExportCSV = () => {
     if (filteredRecords.length === 0) {
       alert('Tidak ada data buku kas umum untuk diekspor.');
       return;
     }
 
-    const headers = [
+    const headers = isSuperAdmin ? [
       'Nomor',
       'Nama Barang Terjual',
       'Tanggal',
@@ -330,14 +332,28 @@ export const BukuKasUmumView: React.FC = () => {
       'Keuntungan',
       'Pengeluaran',
       'Saldo Berjalan'
+    ] : [
+      'Nomor',
+      'Nama Barang Terjual',
+      'Tanggal',
+      'Penerimaan',
+      'Pengeluaran',
+      'Saldo Berjalan'
     ];
 
-    const rows = filteredRecords.map((r, idx) => [
+    const rows = filteredRecords.map((r, idx) => isSuperAdmin ? [
       idx + 1,
       `"${r.namaBarangTerjual.replace(/"/g, '""')}"`,
       `"${r.fullDateWithDay} ${r.timeStr}"`,
       r.penerimaan,
       r.keuntungan,
+      r.pengeluaran,
+      r.balance
+    ] : [
+      idx + 1,
+      `"${r.namaBarangTerjual.replace(/"/g, '""')}"`,
+      `"${r.fullDateWithDay} ${r.timeStr}"`,
+      r.penerimaan,
       r.pengeluaran,
       r.balance
     ]);
@@ -370,7 +386,9 @@ export const BukuKasUmumView: React.FC = () => {
               </span>
             </h2>
             <p className="text-xs text-slate-400">
-              Pencatatan nomor, nama barang terjual + tanggal, penerimaan, keuntungan, pengeluaran dan saldo berjalan
+              {isSuperAdmin 
+                ? 'Pencatatan nomor, nama barang terjual + tanggal, penerimaan, keuntungan, pengeluaran dan saldo berjalan'
+                : 'Pencatatan nomor, nama barang terjual + tanggal, penerimaan, pengeluaran dan saldo berjalan'}
             </p>
           </div>
         </div>
@@ -427,8 +445,8 @@ export const BukuKasUmumView: React.FC = () => {
         </div>
       )}
 
-      {/* Financial Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      {/* Financial Summary Cards - Keuntungan HANYA DILIHAT SUPER ADMIN */}
+      <div className={`grid grid-cols-1 sm:grid-cols-2 ${isSuperAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-3 sm:gap-4`}>
         
         {/* Card 1: Penerimaan */}
         <div className="bg-slate-900 border border-emerald-900/40 p-4 rounded-2xl relative overflow-hidden">
@@ -448,23 +466,25 @@ export const BukuKasUmumView: React.FC = () => {
           </span>
         </div>
 
-        {/* Card 2: Keuntungan (Laba Bersih Produk) */}
-        <div className="bg-slate-900 border border-cyan-900/40 p-4 rounded-2xl relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-cyan-400 text-xs font-bold flex items-center gap-1">
-              <TrendingUp className="w-4 h-4" /> Keuntungan
-            </span>
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800">
-              Laba Bersih
+        {/* Card 2: Keuntungan (Laba Bersih Produk) - KHUSUS SUPER ADMIN */}
+        {isSuperAdmin && (
+          <div className="bg-slate-900 border border-cyan-900/40 p-4 rounded-2xl relative overflow-hidden">
+            <div className="flex items-center justify-between">
+              <span className="text-cyan-400 text-xs font-bold flex items-center gap-1">
+                <TrendingUp className="w-4 h-4" /> Keuntungan
+              </span>
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800">
+                Laba Bersih
+              </span>
+            </div>
+            <p className="text-xl font-extrabold text-cyan-400 mt-2 font-mono">
+              {formatRupiah(totalKeuntungan)}
+            </p>
+            <span className="text-[11px] text-slate-400 mt-1 block">
+              Total margin keuntungan produk terjual
             </span>
           </div>
-          <p className="text-xl font-extrabold text-cyan-400 mt-2 font-mono">
-            {formatRupiah(totalKeuntungan)}
-          </p>
-          <span className="text-[11px] text-slate-400 mt-1 block">
-            Total margin keuntungan produk terjual
-          </span>
-        </div>
+        )}
 
         {/* Card 3: Pengeluaran */}
         <div className="bg-slate-900 border border-rose-900/40 p-4 rounded-2xl relative overflow-hidden">
@@ -587,7 +607,9 @@ export const BukuKasUmumView: React.FC = () => {
               <span>Daftar Transaksi Buku Kas Umum ({filteredRecords.length} Catatan)</span>
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Menampilkan Nomor, Nama Barang Terjual + Tanggal, Penerimaan, Keuntungan, Pengeluaran dan Saldo Berjalan
+              {isSuperAdmin
+                ? 'Menampilkan Nomor, Nama Barang Terjual + Tanggal, Penerimaan, Keuntungan, Pengeluaran dan Saldo Berjalan'
+                : 'Menampilkan Nomor, Nama Barang Terjual + Tanggal, Penerimaan, Pengeluaran dan Saldo Berjalan'}
             </p>
           </div>
           <span className="text-xs font-mono text-slate-400">
@@ -602,7 +624,9 @@ export const BukuKasUmumView: React.FC = () => {
                 <th className="py-3.5 px-3 text-center w-14">Nomor</th>
                 <th className="py-3.5 px-4 min-w-[260px]">Nama Barang Terjual + Tanggal</th>
                 <th className="py-3.5 px-4 text-right min-w-[130px] text-emerald-400">Penerimaan</th>
-                <th className="py-3.5 px-4 text-right min-w-[130px] text-cyan-400">Keuntungan</th>
+                {isSuperAdmin && (
+                  <th className="py-3.5 px-4 text-right min-w-[130px] text-cyan-400">Keuntungan</th>
+                )}
                 <th className="py-3.5 px-4 text-right min-w-[130px] text-rose-400">Pengeluaran</th>
                 <th className="py-3.5 px-4 text-right min-w-[140px] text-teal-300">Saldo Berjalan</th>
               </tr>
@@ -610,7 +634,7 @@ export const BukuKasUmumView: React.FC = () => {
             <tbody className="divide-y divide-slate-800/80 text-slate-200">
               {displayRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-500">
+                  <td colSpan={isSuperAdmin ? 6 : 5} className="py-12 text-center text-slate-500">
                     Belum ada catatan buku kas umum yang sesuai dengan filter pencarian.
                   </td>
                 </tr>
@@ -650,10 +674,12 @@ export const BukuKasUmumView: React.FC = () => {
                       {item.penerimaan > 0 ? `+${formatRupiah(item.penerimaan)}` : '-'}
                     </td>
 
-                    {/* 4. Keuntungan */}
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-cyan-400 whitespace-nowrap">
-                      {item.keuntungan > 0 ? `+${formatRupiah(item.keuntungan)}` : (item.type === 'in' ? 'Rp 0' : '-')}
-                    </td>
+                    {/* 4. Keuntungan - KHUSUS SUPER ADMIN */}
+                    {isSuperAdmin && (
+                      <td className="py-3.5 px-4 text-right font-mono font-bold text-cyan-400 whitespace-nowrap">
+                        {item.keuntungan > 0 ? `+${formatRupiah(item.keuntungan)}` : (item.type === 'in' ? 'Rp 0' : '-')}
+                      </td>
+                    )}
 
                     {/* 5. Pengeluaran */}
                     <td className="py-3.5 px-4 text-right font-mono font-bold text-rose-400 whitespace-nowrap">
@@ -680,9 +706,11 @@ export const BukuKasUmumView: React.FC = () => {
                   <td className="py-3.5 px-4 text-right text-emerald-400 font-extrabold font-mono text-sm">
                     +{formatRupiah(totalPenerimaan)}
                   </td>
-                  <td className="py-3.5 px-4 text-right text-cyan-400 font-extrabold font-mono text-sm">
-                    +{formatRupiah(totalKeuntungan)}
-                  </td>
+                  {isSuperAdmin && (
+                    <td className="py-3.5 px-4 text-right text-cyan-400 font-extrabold font-mono text-sm">
+                      +{formatRupiah(totalKeuntungan)}
+                    </td>
+                  )}
                   <td className="py-3.5 px-4 text-right text-rose-400 font-extrabold font-mono text-sm">
                     -{formatRupiah(totalPengeluaran)}
                   </td>

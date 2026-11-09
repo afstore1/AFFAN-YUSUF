@@ -76,14 +76,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, onOpenSetting
       badgeColor: 'bg-slate-800 text-slate-300 border-slate-700'
     },
     {
-      id: 'reports',
-      label: 'Laporan & Struk',
-      sublabel: 'Omset, laba & history barang',
-      icon: BarChart3,
-      badge: transactions.length,
-      badgeColor: 'bg-blue-950 text-blue-300 border-blue-800'
-    },
-    {
       id: 'bku',
       label: 'Buku Kas Umum',
       sublabel: 'Arus kas harian debet & kredit',
@@ -98,6 +90,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, onOpenSetting
       icon: Landmark,
       badge: 'BKB',
       badgeColor: 'bg-indigo-950 text-indigo-300 border-indigo-800'
+    },
+    {
+      id: 'reports',
+      label: 'Laporan & Struk',
+      sublabel: 'Struk penjualan & update stok',
+      icon: BarChart3,
+      badge: transactions.length,
+      badgeColor: 'bg-blue-950 text-blue-300 border-blue-800'
     },
     {
       id: 'members',

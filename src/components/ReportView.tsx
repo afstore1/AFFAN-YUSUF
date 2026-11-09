@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { usePos } from '../context/PosContext';
-import { Transaction, Product, StockPurchase } from '../types';
-import { formatRupiah, formatDateIndo, formatFullDateWithDay, formatMonthYearIndo } from '../utils/format';
+import { Transaction, StockPurchase } from '../types';
+import { formatRupiah, formatDateIndo, formatFullDateWithDay } from '../utils/format';
 import { ReceiptModal } from './ReceiptModal';
 import { 
   BarChart3, 
@@ -10,38 +10,27 @@ import {
   Printer, 
   Download, 
   Trash2,
-  Package, 
   TrendingUp, 
   Search, 
-  Sparkles,
-  Save,
-  CheckCircle2,
-  X,
-  Plus,
-  ArrowUpDown,
-  Wallet,
-  ShoppingBag,
-  Edit3,
-  ArrowDownRight,
-  Info,
-  ChevronDown,
-  ChevronUp,
-  PackageCheck,
-  CalendarRange,
+  CheckCircle2, 
+  Plus, 
+  Wallet, 
+  Edit3, 
+  ArrowDownRight, 
+  ChevronDown, 
+  ChevronUp, 
+  PackageCheck, 
   Clock,
-  Layers
+  Info
 } from 'lucide-react';
 
 export const ReportView: React.FC = () => {
   const { 
     currentUser, 
     transactions, 
-    products, 
     users, 
     stockPurchases,
     deleteTransaction, 
-    updateProductStock, 
-    adjustStock,
     addStockPurchase,
     updateStockPurchase,
     deleteStockPurchase
@@ -49,20 +38,14 @@ export const ReportView: React.FC = () => {
 
   const isSuperAdmin = currentUser?.role === 'super_admin';
 
-  // Sub-tab view: 'receipts', 'soldItems', 'purchases' (Update Stok Barang / Belanja Stok), or 'catalog'
-  const [activeSubTab, setActiveSubTab] = useState<'receipts' | 'soldItems' | 'purchases' | 'catalog'>('receipts');
+  // Sub-tab view: HANYA DUA FITUR SESUAI PERMINTAAN:
+  // 1. Laporan Struk Penjualan Barang ('receipts')
+  // 2. Update Stok Barang ('purchases')
+  const [activeSubTab, setActiveSubTab] = useState<'receipts' | 'purchases'>('receipts');
   const [expandedTxIds, setExpandedTxIds] = useState<Record<string, boolean>>({});
 
   const toggleExpandTx = (id: string) => {
     setExpandedTxIds(prev => ({ ...prev, [id]: !prev[id] }));
-  };
-
-  // State untuk pengelompokan bulanan riwayat barang terjual
-  const [selectedSoldMonth, setSelectedSoldMonth] = useState<string>('all');
-  const [collapsedSoldMonths, setCollapsedSoldMonths] = useState<Record<string, boolean>>({});
-
-  const toggleCollapseSoldMonth = (monthKey: string) => {
-    setCollapsedSoldMonths(prev => ({ ...prev, [monthKey]: !prev[monthKey] }));
   };
 
   // Filters for Receipts & Purchases
@@ -78,13 +61,7 @@ export const ReportView: React.FC = () => {
   const [restoreStockOnDelete, setRestoreStockOnDelete] = useState(true);
   const [actionFeedback, setActionFeedback] = useState<string>('');
 
-  // Stock Catalog Tab State
-  const [stockSearch, setStockSearch] = useState('');
-  const [stockCategoryFilter, setStockCategoryFilter] = useState('Semua');
-  const [editingStockProduct, setEditingStockProduct] = useState<Product | null>(null);
-  const [newStockValue, setNewStockValue] = useState<number>(0);
-
-  // Stock Purchase (Belanja Stok) Modal State - ONLY 3 FIELDS: Nominal Belanja, Tanggal, Keterangan
+  // Stock Purchase (Belanja Stok) Modal State - 3 FIELDS: Nominal Belanja, Tanggal, Keterangan
   const [isPurchaseModalOpen, setIsPurchaseModalOpen] = useState(false);
   const [editingPurchase, setEditingPurchase] = useState<StockPurchase | null>(null);
   const [purchaseForm, setPurchaseForm] = useState({
@@ -163,242 +140,18 @@ export const ReportView: React.FC = () => {
   // OMSET BERKURANG DENGAN ADANYA UPDATE BELANJA STOK:
   const totalOmsetBersih = totalOmsetKotor - totalBelanjaStok;
 
-  // OTOMATIS DIKURANG: Total Keuntungan Bersih (Laba) = Laba Penjualan - Total Belanja Stok
+  // Total Keuntungan Bersih (Laba) = Laba Penjualan - Total Belanja Stok (Hanya dilihat Super Admin)
   const totalNetProfit = totalGrossProfit - totalBelanjaStok;
 
   const totalCount = filteredTransactions.length;
   const avgOrderValue = totalCount > 0 ? Math.round(totalOmsetKotor / totalCount) : 0;
   const netMarginPercent = totalOmsetKotor > 0 ? ((totalNetProfit / totalOmsetKotor) * 100).toFixed(1) : '0';
 
-  // Best selling products ranking
-  const topProducts = useMemo(() => {
-    const map = new Map<string, { name: string; qty: number; revenue: number }>();
-    filteredTransactions.forEach(t => {
-      t.items.forEach(item => {
-        const existing = map.get(item.productId) || { name: item.name, qty: 0, revenue: 0 };
-        existing.qty += item.quantity;
-        existing.revenue += item.subtotal;
-        map.set(item.productId, existing);
-      });
-    });
-    return Array.from(map.values())
-      .sort((a, b) => b.qty - a.qty)
-      .slice(0, 5);
-  }, [filteredTransactions]);
-
-  // History seluruh barang yang terjual, diambil persis dari rincian struk transaksi
-  // Dilengkapi keterangan Hari, Tanggal, Bulan, Tahun, dan Jam
-  const soldItemsHistory = useMemo(() => {
-    const list: {
-      id: string;
-      transactionId: string;
-      receiptNumber: string;
-      date: string;
-      dayName: string;
-      dateDay: string;
-      monthName: string;
-      yearNum: string;
-      fullDateWithDay: string;
-      timeStr: string;
-      monthKey: string;
-      monthLabel: string;
-      cashierName: string;
-      cashierRole: string;
-      customerName: string;
-      paymentMethod: string;
-      productId: string;
-      code: string;
-      name: string;
-      price: number;
-      quantity: number;
-      unit: string;
-      subtotal: number;
-      originalTx: Transaction;
-    }[] = [];
-
-    filteredTransactions.forEach(tx => {
-      const d = new Date(tx.date);
-      const isValidDate = !isNaN(d.getTime());
-      
-      const dayName = isValidDate 
-        ? new Intl.DateTimeFormat('id-ID', { weekday: 'long' }).format(d)
-        : '-';
-      const dateDay = isValidDate
-        ? new Intl.DateTimeFormat('id-ID', { day: 'numeric' }).format(d)
-        : '-';
-      const monthName = isValidDate
-        ? new Intl.DateTimeFormat('id-ID', { month: 'long' }).format(d)
-        : '-';
-      const yearNum = isValidDate
-        ? new Intl.DateTimeFormat('id-ID', { year: 'numeric' }).format(d)
-        : '-';
-      const fullDateWithDay = isValidDate
-        ? formatFullDateWithDay(tx.date)
-        : tx.date;
-      const timeStr = isValidDate
-        ? d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
-        : '';
-      const monthKey = isValidDate
-        ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-        : 'Lainnya';
-      const monthLabel = isValidDate
-        ? formatMonthYearIndo(tx.date)
-        : 'Lainnya';
-
-      if (Array.isArray(tx.items)) {
-        tx.items.forEach((item, itemIdx) => {
-          list.push({
-            id: `${tx.id}-${item.productId || itemIdx}-${itemIdx}`,
-            transactionId: tx.id,
-            receiptNumber: tx.receiptNumber,
-            date: tx.date,
-            dayName,
-            dateDay,
-            monthName,
-            yearNum,
-            fullDateWithDay,
-            timeStr,
-            monthKey,
-            monthLabel,
-            cashierName: tx.cashierName,
-            cashierRole: tx.cashierRole,
-            customerName: tx.customerName || 'Pelanggan Umum',
-            paymentMethod: tx.paymentMethod,
-            productId: item.productId,
-            code: item.code || '-',
-            name: item.name,
-            price: item.price,
-            quantity: item.quantity,
-            unit: item.unit || 'pcs',
-            subtotal: item.subtotal,
-            originalTx: tx,
-          });
-        });
-      }
-    });
-
-    return list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [filteredTransactions]);
-
-  // Filter history barang terjual berdasarkan kata kunci pencarian
-  const filteredSoldItems = useMemo(() => {
-    if (!searchQuery.trim()) return soldItemsHistory;
-    const q = searchQuery.toLowerCase().trim();
-    return soldItemsHistory.filter(item =>
-      item.name.toLowerCase().includes(q) ||
-      item.code.toLowerCase().includes(q) ||
-      item.receiptNumber.toLowerCase().includes(q) ||
-      item.cashierName.toLowerCase().includes(q) ||
-      item.customerName.toLowerCase().includes(q) ||
-      item.dayName.toLowerCase().includes(q) ||
-      item.monthName.toLowerCase().includes(q) ||
-      item.yearNum.includes(q) ||
-      item.fullDateWithDay.toLowerCase().includes(q)
-    );
-  }, [soldItemsHistory, searchQuery]);
-
-  const totalQuantitySold = useMemo(() => {
-    return filteredSoldItems.reduce((sum, item) => sum + item.quantity, 0);
-  }, [filteredSoldItems]);
-
-  const totalSoldRevenue = useMemo(() => {
-    return filteredSoldItems.reduce((sum, item) => sum + item.subtotal, 0);
-  }, [filteredSoldItems]);
-
-  // PENGELOMPOKAN SETIAP BULAN (DIURUTKAN DARI BULAN TERBARU)
-  const monthlyGroupedSoldItems = useMemo(() => {
-    const map = new Map<string, {
-      monthKey: string;
-      monthLabel: string;
-      items: typeof filteredSoldItems;
-      totalQuantity: number;
-      totalRevenue: number;
-      uniqueReceiptsCount: number;
-    }>();
-
-    filteredSoldItems.forEach(item => {
-      const monthKey = item.monthKey || 'Lainnya';
-      const monthLabel = item.monthLabel || 'Lainnya';
-
-      if (!map.has(monthKey)) {
-        map.set(monthKey, {
-          monthKey,
-          monthLabel,
-          items: [],
-          totalQuantity: 0,
-          totalRevenue: 0,
-          uniqueReceiptsCount: 0,
-        });
-      }
-
-      const group = map.get(monthKey)!;
-      group.items.push(item);
-      group.totalQuantity += item.quantity;
-      group.totalRevenue += item.subtotal;
-    });
-
-    const groups = Array.from(map.values()).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
-
-    groups.forEach(g => {
-      g.uniqueReceiptsCount = new Set(g.items.map(it => it.receiptNumber)).size;
-    });
-
-    return groups;
-  }, [filteredSoldItems]);
-
-  // Daftar bulan yang tersedia untuk selector filter bulan
-  const availableSoldMonths = useMemo(() => {
-    return monthlyGroupedSoldItems.map(g => ({
-      key: g.monthKey,
-      label: g.monthLabel,
-      itemCount: g.items.length,
-      qty: g.totalQuantity,
-      revenue: g.totalRevenue,
-    }));
-  }, [monthlyGroupedSoldItems]);
-
-  // Kelompok bulan yang ditampilkan (setelah filter bulan aktif)
-  const displayedMonthlyGroups = useMemo(() => {
-    if (selectedSoldMonth === 'all') return monthlyGroupedSoldItems;
-    return monthlyGroupedSoldItems.filter(g => g.monthKey === selectedSoldMonth);
-  }, [monthlyGroupedSoldItems, selectedSoldMonth]);
-
   // Handle Delete Transaction Execution
   const handleConfirmDeleteTx = () => {
     if (!txToDelete) return;
     const res = deleteTransaction(txToDelete.id, restoreStockOnDelete);
     setTxToDelete(null);
-    setActionFeedback(res.message);
-    setTimeout(() => setActionFeedback(''), 3500);
-  };
-
-  // Stock Tab: Extract unique categories
-  const stockCategories = useMemo(() => {
-    const set = new Set<string>();
-    products.forEach(p => {
-      if (p.category && p.category.trim()) set.add(p.category.trim());
-    });
-    return ['Semua', ...Array.from(set)];
-  }, [products]);
-
-  // Stock Tab: Filtered products
-  const filteredStockProducts = useMemo(() => {
-    return products.filter(p => {
-      const matchSearch =
-        p.name.toLowerCase().includes(stockSearch.toLowerCase()) ||
-        p.code.toLowerCase().includes(stockSearch.toLowerCase());
-      const matchCat =
-        stockCategoryFilter === 'Semua' || p.category.toLowerCase() === stockCategoryFilter.toLowerCase();
-      return matchSearch && matchCat;
-    });
-  }, [products, stockSearch, stockCategoryFilter]);
-
-  // Handle Save Stock Catalog Quantity
-  const handleSaveStock = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingStockProduct) return;
-    const res = updateProductStock(editingStockProduct.id, newStockValue);
-    setEditingStockProduct(null);
     setActionFeedback(res.message);
     setTimeout(() => setActionFeedback(''), 3500);
   };
@@ -424,7 +177,7 @@ export const ReportView: React.FC = () => {
     setIsPurchaseModalOpen(true);
   };
 
-  // Handle Submit Stock Purchase (ONLY: Nominal Belanja, Tanggal, Keterangan)
+  // Handle Submit Stock Purchase (3 fields: Nominal Belanja, Tanggal, Keterangan)
   const handleSubmitPurchase = (e: React.FormEvent) => {
     e.preventDefault();
     const amountNum = Number(purchaseForm.amount) || 0;
@@ -465,54 +218,24 @@ export const ReportView: React.FC = () => {
 
   // Download CSV export
   const handleExportCSV = () => {
-    if (activeSubTab === 'soldItems') {
-      if (filteredSoldItems.length === 0) {
-        alert('Tidak ada data barang terjual untuk diekspor.');
+    if (activeSubTab === 'purchases') {
+      if (filteredStockPurchases.length === 0) {
+        alert('Tidak ada data belanja stok untuk diekspor.');
         return;
       }
-      const headers = [
-        'Kelompok Bulan',
-        'Hari',
-        'Tanggal',
-        'Bulan',
-        'Tahun',
-        'Keterangan Waktu Lengkap',
-        'Jam',
-        'No. Nota Struk',
-        'Nama Barang',
-        'Kode / Barcode',
-        'Jumlah Terjual',
-        'Satuan',
-        'Harga Satuan',
-        'Subtotal',
-        'Kasir',
-        'Pelanggan'
-      ];
-      const rows = filteredSoldItems.map(item => [
-        `"${item.monthLabel}"`,
-        `"${item.dayName}"`,
-        item.dateDay,
-        `"${item.monthName}"`,
-        item.yearNum,
-        `"${item.fullDateWithDay}"`,
-        `"${item.timeStr} WIB"`,
-        `"${item.receiptNumber}"`,
-        `"${item.name.replace(/"/g, '""')}"`,
-        `"${item.code}"`,
-        item.quantity,
-        `"${item.unit}"`,
-        item.price,
-        item.subtotal,
-        `"${item.cashierName}"`,
-        `"${item.customerName}"`,
+      const headers = ['No', 'Tanggal', 'Nominal Belanja (Rp)', 'Keterangan'];
+      const rows = filteredStockPurchases.map((sp, idx) => [
+        idx + 1,
+        `"${formatDateIndo(sp.date)}"`,
+        sp.amount,
+        `"${sp.description.replace(/"/g, '""')}"`,
       ]);
-
       const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `history-barang-terjual-perbulan-${new Date().toISOString().split('T')[0]}.csv`);
+      link.setAttribute('download', `laporan-update-stok-barang-${new Date().toISOString().split('T')[0]}.csv`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -550,7 +273,7 @@ export const ReportView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `laporan-transaksi-afstore-${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `laporan-struk-penjualan-afstore-${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -567,74 +290,44 @@ export const ReportView: React.FC = () => {
           </div>
           <div>
             <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-              Laporan Penjualan & Riwayat Struk
+              Laporan & Struk
               <span className="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded-full font-bold">
-                {isSuperAdmin ? 'AFSTORE Super Admin' : 'Kasir AFSTORE'}
+                {isSuperAdmin ? 'Super Admin' : 'Kasir'}
               </span>
             </h2>
             <p className="text-xs text-slate-400">
-              Pantau laba penjualan, riwayat struk, dan update belanja stok barang yang otomatis memotong laba bersih
+              Laporan struk penjualan barang dan update belanja stok barang toko
             </p>
           </div>
         </div>
 
-        {/* Tab Navigation & Export */}
+        {/* Tab Navigation & Export - HANYA DUA MENU: Laporan Struk Penjualan & Update Stok Barang */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center p-1 bg-slate-950 border border-slate-800 rounded-xl">
             <button
               type="button"
               onClick={() => setActiveSubTab('receipts')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                 activeSubTab === 'receipts'
                   ? 'bg-emerald-600 text-white shadow-md'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
               <Receipt className="w-3.5 h-3.5" />
-              <span>{isSuperAdmin ? `Riwayat Struk & Laba (${filteredTransactions.length})` : `Riwayat Struk (${filteredTransactions.length})`}</span>
+              <span>Laporan Struk Penjualan ({filteredTransactions.length})</span>
             </button>
-
-            {/* TAB HISTORY BARANG TERJUAL (SAMA PERSIS DENGAN STRUK PENJUALAN) */}
-            <button
-              type="button"
-              onClick={() => setActiveSubTab('soldItems')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                activeSubTab === 'soldItems'
-                  ? 'bg-blue-600 text-white shadow-md'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <ShoppingBag className="w-3.5 h-3.5 text-blue-200" />
-              <span>History Barang Terjual ({soldItemsHistory.length})</span>
-            </button>
-
-            {/* TAB KHUSUS SUPER ADMIN: UPDATE BELANJA STOK BARANG */}
-            {isSuperAdmin && (
-              <button
-                type="button"
-                onClick={() => setActiveSubTab('purchases')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  activeSubTab === 'purchases'
-                    ? 'bg-amber-600 text-white shadow-md'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Wallet className="w-3.5 h-3.5 text-amber-300" />
-                <span>Update Belanja Stok ({filteredStockPurchases.length})</span>
-              </button>
-            )}
 
             <button
               type="button"
-              onClick={() => setActiveSubTab('catalog')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                activeSubTab === 'catalog'
-                  ? 'bg-purple-600 text-white shadow-md'
+              onClick={() => setActiveSubTab('purchases')}
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                activeSubTab === 'purchases'
+                  ? 'bg-amber-600 text-white shadow-md'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Package className="w-3.5 h-3.5" />
-              <span>Persediaan Stok ({products.length})</span>
+              <Wallet className="w-3.5 h-3.5 text-amber-300" />
+              <span>Update Stok Barang ({filteredStockPurchases.length})</span>
             </button>
           </div>
 
@@ -657,7 +350,7 @@ export const ReportView: React.FC = () => {
         </div>
       )}
 
-      {/* METRICS ROW: TAMPILAN BERBEDA ANTARA SUPER ADMIN & ANGGOTA (KASIR) */}
+      {/* METRICS ROW: KEUNTUNGAN HANYA BISA DILIHAT OLEH SUPER ADMIN */}
       {isSuperAdmin ? (
         /* SUPER ADMIN: 4 KARTU METRIK LENGKAP */
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -680,7 +373,7 @@ export const ReportView: React.FC = () => {
             </div>
           </div>
 
-          {/* Metric 2: TOTAL KEUNTUNGAN BERSIH (LABA) */}
+          {/* Metric 2: TOTAL KEUNTUNGAN BERSIH (LABA) - KHUSUS SUPER ADMIN */}
           <div className="bg-slate-900 border border-emerald-800/40 p-4 rounded-2xl relative overflow-hidden shadow-inner">
             <div className="flex items-center justify-between">
               <span className="text-emerald-400 text-xs font-bold block flex items-center gap-1">
@@ -733,7 +426,7 @@ export const ReportView: React.FC = () => {
               {formatRupiah(totalBelanjaStok)}
             </p>
             <span className="text-[11px] text-slate-400 mt-1 block">
-              {filteredStockPurchases.length} kali belanja (memotong omset & laba)
+              {filteredStockPurchases.length} kali belanja stok tercatat
             </span>
           </div>
 
@@ -748,7 +441,7 @@ export const ReportView: React.FC = () => {
 
         </div>
       ) : (
-        /* AKUN ANGGOTA (KASIR): HANYA TOTAL OMSET DAN JUMLAH STRUK PENJUALAN */
+        /* AKUN ANGGOTA (KASIR): HANYA TOTAL OMSET DAN JUMLAH STRUK PENJUALAN SAJA (KEUNTUNGAN DISEMBUNYIKAN) */
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
           
           {/* Metric 1: Total Omset Penjualan (Berkurang dengan Update Belanja Stok) */}
@@ -791,7 +484,7 @@ export const ReportView: React.FC = () => {
         </div>
       )}
 
-      {/* FILTER ROW (BERLAKU UNTUK STRUK & BELANJA STOK) */}
+      {/* FILTER ROW */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 bg-slate-900 border border-slate-800 p-4 rounded-2xl">
         <div className="md:col-span-5 relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
@@ -802,8 +495,6 @@ export const ReportView: React.FC = () => {
             placeholder={
               activeSubTab === 'purchases'
                 ? "Cari keterangan belanja stok atau nominal..."
-                : activeSubTab === 'soldItems'
-                ? "Cari nama barang, barcode, no nota, kasir, atau pelanggan..."
                 : "Cari no nota, kasir, atau nama pelanggan..."
             }
             className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
@@ -843,18 +534,18 @@ export const ReportView: React.FC = () => {
       </div>
 
       {/* ========================================================= */}
-      {/* SUB-TAB 1: RIWAYAT STRUK & LAPORAN KEUNTUNGAN             */}
+      {/* 1. LAPORAN STRUK PENJUALAN BARANG                         */}
       {/* ========================================================= */}
       {activeSubTab === 'receipts' && (
         <div className="space-y-6">
           
-          {/* Quick Bar Belanja Stok Notice - KHUSUS SUPER ADMIN */}
+          {/* Quick Notice Belanja Stok - KHUSUS SUPER ADMIN */}
           {isSuperAdmin && (
             <div className="bg-amber-950/20 border border-amber-800/40 p-3.5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-2.5 text-amber-300">
                 <Info className="w-4 h-4 shrink-0 text-amber-400" />
                 <span>
-                  <strong>Pengingat Belanja Stok:</strong> Total belanja stok saat ini ({formatRupiah(totalBelanjaStok)}) otomatis mengurangi Total Keuntungan Bersih menjadi <strong className="text-emerald-300">{formatRupiah(totalNetProfit)}</strong>.
+                  <strong>Belanja Stok:</strong> Total belanja stok saat ini ({formatRupiah(totalBelanjaStok)}) otomatis mengurangi Total Omset dan Keuntungan Bersih.
                 </span>
               </div>
               <button
@@ -868,39 +559,17 @@ export const ReportView: React.FC = () => {
             </div>
           )}
 
-          {/* Top Products Quick View */}
-          {topProducts.length > 0 && (
-            <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-              <h3 className="font-bold text-xs text-slate-300 uppercase tracking-wider mb-2.5 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-400" />
-                <span>Barang Paling Laris Berdasarkan Struk Penjualan</span>
-              </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-                {topProducts.map((p, idx) => (
-                  <div key={idx} className="p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs">
-                    <span className="text-[10px] font-bold text-amber-400">#{idx + 1} Terlaris</span>
-                    <p className="font-bold text-white mt-0.5 truncate">{p.name}</p>
-                    <div className="flex justify-between items-baseline mt-1.5 pt-1.5 border-t border-slate-800 text-[11px]">
-                      <span className="text-slate-400">{p.qty} Terjual</span>
-                      <span className="font-bold text-emerald-400">{formatRupiah(p.revenue)}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           {/* Transactions Table */}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
             <div className="p-4 border-b border-slate-800 flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-sm text-white flex items-center gap-2">
                   <Receipt className="w-4 h-4 text-emerald-400" />
-                  <span>Riwayat Struk Pembayaran ({filteredTransactions.length} Transaksi)</span>
+                  <span>Daftar Laporan Struk Penjualan Barang ({filteredTransactions.length} Transaksi)</span>
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
                   {isSuperAdmin 
-                    ? 'Setiap transaksi memiliki keterangan laba yang jelas serta tombol cetak dan tombol hapus'
+                    ? 'Riwayat struk transaksi penjualan kasir lengkap dengan keterangan keuntungan, tombol cetak, dan hapus'
                     : 'Riwayat struk transaksi penjualan kasir lengkap dengan tombol cetak ulang struk'}
                 </p>
               </div>
@@ -915,10 +584,10 @@ export const ReportView: React.FC = () => {
                     <th className="py-3 px-4">Kasir Bertugas</th>
                     <th className="py-3 px-4">Pelanggan</th>
                     <th className="py-3 px-4">Total Belanja</th>
-                    {/* DEDICATED KEUNTUNGAN COLUMN - KHUSUS SUPER ADMIN */}
+                    {/* KEUNTUNGAN HANYA BISA DILIHAT SUPER ADMIN */}
                     {isSuperAdmin && (
                       <th className="py-3 px-4 bg-emerald-950/30 border-x border-emerald-800/30 text-emerald-300">
-                        Keterangan Keuntungan (Laba)
+                        Keuntungan (Laba)
                       </th>
                     )}
                     <th className="py-3 px-4">Metode</th>
@@ -929,13 +598,12 @@ export const ReportView: React.FC = () => {
                   {filteredTransactions.length === 0 ? (
                     <tr>
                       <td colSpan={isSuperAdmin ? 8 : 7} className="py-12 text-center text-slate-500">
-                        Belum ada riwayat transaksi yang cocok dengan filter pencarian.
+                        Belum ada riwayat struk penjualan yang cocok dengan filter pencarian.
                       </td>
                     </tr>
                   ) : (
                     filteredTransactions.map(tx => {
                       const profitMargin = tx.total > 0 ? ((tx.totalProfit / tx.total) * 100).toFixed(0) : '0';
-                      const totalModal = tx.total - tx.totalProfit;
                       const isExpanded = !!expandedTxIds[tx.id];
 
                       return (
@@ -949,7 +617,7 @@ export const ReportView: React.FC = () => {
                                   type="button"
                                   onClick={() => toggleExpandTx(tx.id)}
                                   className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-emerald-400 transition cursor-pointer"
-                                  title={isExpanded ? "Tutup rincian barang" : "Buka rincian barang"}
+                                  title={isExpanded ? "Tutup rincian barang" : "Buka rincian barang struk ini"}
                                 >
                                   {isExpanded ? (
                                     <ChevronUp className="w-3.5 h-3.5" />
@@ -993,7 +661,7 @@ export const ReportView: React.FC = () => {
                               {formatRupiah(tx.total)}
                             </td>
 
-                            {/* DEDICATED KEUNTUNGAN COLUMN - KHUSUS SUPER ADMIN */}
+                            {/* KEUNTUNGAN HANYA BISA DILIHAT OLEH SUPER ADMIN */}
                             {isSuperAdmin && (
                               <td className="py-3.5 px-4 bg-emerald-950/15 border-x border-emerald-800/20">
                                 <div className="flex items-center gap-1.5">
@@ -1004,9 +672,6 @@ export const ReportView: React.FC = () => {
                                     {profitMargin}% Laba
                                   </span>
                                 </div>
-                                <span className="text-[10px] text-slate-400 block mt-0.5">
-                                  Modal: {formatRupiah(totalModal)}
-                                </span>
                               </td>
                             )}
 
@@ -1017,7 +682,7 @@ export const ReportView: React.FC = () => {
                               </span>
                             </td>
 
-                            {/* Action Buttons: Print & DELETE */}
+                            {/* Action Buttons: Print & Delete */}
                             <td className="py-3.5 px-4 text-right">
                               <div className="flex items-center justify-end gap-1.5">
                                 {/* Print Receipt */}
@@ -1025,30 +690,32 @@ export const ReportView: React.FC = () => {
                                   type="button"
                                   onClick={() => setSelectedTx(tx)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white text-xs font-semibold border border-slate-700 transition cursor-pointer"
-                                  title="Lihat & Cetak Struk Ulang"
+                                  title="Lihat & Cetak Ulang Struk"
                                 >
                                   <Printer className="w-3.5 h-3.5" />
                                   <span>Struk</span>
                                 </button>
 
-                                {/* HAPUS STRUK */}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setTxToDelete(tx);
-                                    setRestoreStockOnDelete(true);
-                                  }}
-                                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/80 hover:text-rose-300 text-slate-400 transition cursor-pointer"
-                                  title="Hapus Struk Ini"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                {/* Hapus Struk - KHUSUS SUPER ADMIN */}
+                                {isSuperAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTxToDelete(tx);
+                                      setRestoreStockOnDelete(true);
+                                    }}
+                                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/80 hover:text-rose-300 text-slate-400 transition cursor-pointer"
+                                    title="Hapus Struk Ini"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             </td>
 
                           </tr>
 
-                          {/* RINCIAN BARANG TERJUAL SESUAI STRUK INI (EXPANDABLE) */}
+                          {/* RINCIAN BARANG PADA STRUK PENJUALAN INI */}
                           {isExpanded && (
                             <tr className="bg-slate-950/80 border-b border-slate-800">
                               <td colSpan={isSuperAdmin ? 8 : 7} className="p-4">
@@ -1088,9 +755,9 @@ export const ReportView: React.FC = () => {
                                       </tbody>
                                       <tfoot className="border-t border-slate-800 font-bold text-xs">
                                         <tr>
-                                          <td colSpan={4} className="py-2 px-2 text-right text-slate-400">Total Keseluruhan Struk:</td>
+                                          <td colSpan={4} className="py-2 px-2 text-right text-slate-400">Total Nilai Struk:</td>
                                           <td className="py-2 px-2 text-center text-emerald-400">
-                                            {tx.items?.reduce((s, i) => s + i.quantity, 0) || 0} pcs
+                                            {tx.items?.reduce((s, i) => s + i.quantity, 0) || 0} unit
                                           </td>
                                           <td className="py-2 px-2 text-right text-emerald-400">
                                             {formatRupiah(tx.total)}
@@ -1115,348 +782,9 @@ export const ReportView: React.FC = () => {
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* SUB-TAB 2: HISTORY BARANG TERJUAL (SAMA PERSIS DENGAN STRUK PENJUALAN)    */}
-      {/* ========================================================================= */}
-      {activeSubTab === 'soldItems' && (
-        <div className="space-y-6">
-          
-          {/* Quick Metrics for Sold Items */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-            <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl flex items-center justify-between">
-              <div>
-                <span className="text-slate-400 text-xs font-medium block">Total Barang Terjual</span>
-                <p className="text-xl sm:text-2xl font-extrabold text-blue-400 mt-1">
-                  {totalQuantitySold.toLocaleString('id-ID')} <span className="text-xs font-normal text-slate-400">unit</span>
-                </p>
-                <span className="text-[11px] text-slate-500 mt-0.5 block">
-                  Dari {filteredSoldItems.length} baris penjualan barang
-                </span>
-              </div>
-              <div className="w-12 h-12 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400">
-                <ShoppingBag className="w-6 h-6" />
-              </div>
-            </div>
-
-            <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl flex items-center justify-between">
-              <div>
-                <span className="text-slate-400 text-xs font-medium block">Total Nilai Penjualan Barang</span>
-                <p className="text-xl sm:text-2xl font-extrabold text-emerald-400 mt-1">
-                  {formatRupiah(totalSoldRevenue)}
-                </p>
-                <span className="text-[11px] text-slate-500 mt-0.5 block">
-                  Sesuai total subtotal nota struk
-                </span>
-              </div>
-              <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-                <Receipt className="w-6 h-6" />
-              </div>
-            </div>
-
-            <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl flex items-center justify-between">
-              <div>
-                <span className="text-slate-400 text-xs font-medium block">Struk Penjualan Terkait</span>
-                <p className="text-xl sm:text-2xl font-extrabold text-white mt-1">
-                  {filteredTransactions.length} <span className="text-xs font-normal text-slate-400">struk</span>
-                </p>
-                <span className="text-[11px] text-slate-500 mt-0.5 block">
-                  Semua transaksi tercatat di cloud Firestore
-                </span>
-              </div>
-              <div className="w-12 h-12 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
-                <PackageCheck className="w-6 h-6" />
-              </div>
-            </div>
-          </div>
-
-          {/* Filter Toolbar Khusus Pengelompokan Bulan */}
-          <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              <div className="flex items-center gap-2">
-                <CalendarRange className="w-4 h-4 text-blue-400 shrink-0" />
-                <span className="text-xs font-bold text-slate-300 whitespace-nowrap">Pilih Kelompok Bulan:</span>
-              </div>
-              <select
-                value={selectedSoldMonth}
-                onChange={e => setSelectedSoldMonth(e.target.value)}
-                className="py-1.5 px-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-blue-500 font-medium"
-              >
-                <option value="all">Semua Bulan ({monthlyGroupedSoldItems.length} Bulan Aktif)</option>
-                {availableSoldMonths.map(m => (
-                  <option key={m.key} value={m.key}>
-                    Bulan {m.label} ({m.qty} unit terjual - {formatRupiah(m.revenue)})
-                  </option>
-                ))}
-              </select>
-
-              {monthlyGroupedSoldItems.length > 1 && (
-                <div className="flex items-center gap-1.5 pl-2 border-l border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => setCollapsedSoldMonths({})}
-                    className="px-2.5 py-1 text-[11px] font-medium text-slate-400 hover:text-white bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-lg transition cursor-pointer"
-                  >
-                    Buka Semua Bulan
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const allCollapsed: Record<string, boolean> = {};
-                      monthlyGroupedSoldItems.forEach(g => {
-                        allCollapsed[g.monthKey] = true;
-                      });
-                      setCollapsedSoldMonths(allCollapsed);
-                    }}
-                    className="px-2.5 py-1 text-[11px] font-medium text-slate-400 hover:text-white bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-lg transition cursor-pointer"
-                  >
-                    Tutup Semua Bulan
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition cursor-pointer self-start sm:self-auto shadow-sm"
-            >
-              <Download className="w-3.5 h-3.5 text-blue-400" />
-              <span>Unduh Riwayat Barang Terjual (CSV)</span>
-            </button>
-          </div>
-
-          {/* DAFTAR BARANG TERJUAL BERKELOMPOK SETIAP BULANNYA */}
-          {displayedMonthlyGroups.length === 0 ? (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-12 text-center text-slate-500">
-              <ShoppingBag className="w-10 h-10 text-slate-600 mx-auto mb-3" />
-              <p className="text-sm font-medium text-slate-400">
-                Belum ada riwayat barang terjual yang cocok dengan filter atau kata kunci pencarian.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-5">
-              {displayedMonthlyGroups.map(group => {
-                const isCollapsed = !!collapsedSoldMonths[group.monthKey];
-
-                return (
-                  <div
-                    key={group.monthKey}
-                    className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl transition-all"
-                  >
-                    {/* Header Kelompok Bulan */}
-                    <div
-                      onClick={() => toggleCollapseSoldMonth(group.monthKey)}
-                      className="p-4 bg-slate-950/80 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-slate-950 transition select-none"
-                    >
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-blue-600/15 border border-blue-500/30 flex items-center justify-center text-blue-400 shrink-0">
-                          <CalendarRange className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h3 className="font-extrabold text-sm sm:text-base text-white">
-                              Bulan: {group.monthLabel}
-                            </h3>
-                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-950 text-blue-300 border border-blue-800">
-                              {group.totalQuantity.toLocaleString('id-ID')} unit terjual
-                            </span>
-                            <span className="text-slate-400 text-xs hidden sm:inline">
-                              • {group.items.length} rincian barang • {group.uniqueReceiptsCount} struk nota
-                            </span>
-                          </div>
-                          <span className="text-[11px] text-slate-400 block sm:hidden mt-0.5">
-                            {group.items.length} rincian barang • {group.uniqueReceiptsCount} struk nota
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between sm:justify-end gap-3 self-stretch sm:self-auto border-t sm:border-t-0 border-slate-800/80 pt-2 sm:pt-0">
-                        <div className="text-left sm:text-right">
-                          <span className="text-[10px] text-slate-400 block uppercase tracking-wider font-semibold">
-                            Total Omset Bulan Ini
-                          </span>
-                          <span className="text-sm sm:text-base font-extrabold text-emerald-400 font-mono">
-                            {formatRupiah(group.totalRevenue)}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white transition"
-                          title={isCollapsed ? "Buka tabel rincian bulan ini" : "Tutup tabel rincian bulan ini"}
-                        >
-                          {isCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Tabel Rincian Barang Terjual Pada Bulan Ini */}
-                    {!isCollapsed && (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs sm:text-sm">
-                          <thead className="bg-slate-950/60 text-slate-300 text-[11px] uppercase tracking-wider border-b border-slate-800">
-                            <tr>
-                              <th className="py-3 px-3 text-center w-10">No</th>
-                              <th className="py-3 px-4 min-w-[190px]">Hari, Tanggal, Bulan & Tahun</th>
-                              <th className="py-3 px-4">No. Struk</th>
-                              <th className="py-3 px-4 min-w-[160px]">Nama Barang</th>
-                              <th className="py-3 px-4">Kode / Barcode</th>
-                              <th className="py-3 px-4">Kasir</th>
-                              <th className="py-3 px-4">Pelanggan</th>
-                              <th className="py-3 px-4 text-right">Harga Satuan</th>
-                              <th className="py-3 px-4 text-center">Jumlah (Qty)</th>
-                              <th className="py-3 px-4 text-right">Subtotal</th>
-                              <th className="py-3 px-4 text-center">Aksi Struk</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-800/80 text-slate-200">
-                            {group.items.map((item, index) => (
-                              <tr key={item.id} className="hover:bg-slate-800/40 transition">
-                                
-                                {/* No Urut */}
-                                <td className="py-3.5 px-3 text-center text-slate-500 font-mono text-xs">
-                                  {index + 1}
-                                </td>
-
-                                {/* KETERANGAN LENGKAP: HARI, TANGGAL, BULAN, TAHUN & JAM */}
-                                <td className="py-3.5 px-4 text-slate-300 whitespace-nowrap">
-                                  <div className="flex flex-col gap-0.5">
-                                    <div className="flex items-center gap-1.5">
-                                      {/* Keterangan Hari */}
-                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase bg-blue-950/90 text-blue-300 border border-blue-800">
-                                        {item.dayName}
-                                      </span>
-                                      {/* Keterangan Tanggal, Bulan, dan Tahun */}
-                                      <span className="font-semibold text-white text-xs">
-                                        {item.dateDay} {item.monthName} {item.yearNum}
-                                      </span>
-                                    </div>
-                                    {/* Keterangan Jam */}
-                                    <div className="text-[10px] text-slate-400 font-mono flex items-center gap-1 pl-0.5">
-                                      <Clock className="w-2.5 h-2.5 text-slate-500" />
-                                      <span>Pukul {item.timeStr} WIB</span>
-                                    </div>
-                                  </div>
-                                </td>
-
-                                {/* No Nota Struk */}
-                                <td className="py-3.5 px-4 font-mono font-bold text-emerald-400 whitespace-nowrap">
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedTx(item.originalTx)}
-                                    className="hover:underline flex items-center gap-1 cursor-pointer"
-                                    title="Klik untuk membuka struk transaksi ini"
-                                  >
-                                    <Receipt className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                                    <span>{item.receiptNumber}</span>
-                                  </button>
-                                </td>
-
-                                {/* Nama Barang Sesuai Struk */}
-                                <td className="py-3.5 px-4">
-                                  <span className="font-bold text-white block">{item.name}</span>
-                                </td>
-
-                                {/* Kode / Barcode */}
-                                <td className="py-3.5 px-4 font-mono text-xs text-slate-400 whitespace-nowrap">
-                                  {item.code || '-'}
-                                </td>
-
-                                {/* Kasir */}
-                                <td className="py-3.5 px-4 text-xs whitespace-nowrap">
-                                  <span className="font-medium text-slate-200">{item.cashierName}</span>
-                                  <span className="block text-[10px] text-slate-500">
-                                    {item.cashierRole === 'super_admin' ? 'Super Admin' : 'Kasir'}
-                                  </span>
-                                </td>
-
-                                {/* Pelanggan */}
-                                <td className="py-3.5 px-4 text-xs text-slate-300 whitespace-nowrap">
-                                  {item.customerName}
-                                </td>
-
-                                {/* Harga Satuan */}
-                                <td className="py-3.5 px-4 text-right text-slate-300 font-mono text-xs whitespace-nowrap">
-                                  {formatRupiah(item.price)}
-                                </td>
-
-                                {/* Jumlah (Qty) */}
-                                <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-blue-950/80 text-blue-300 border border-blue-800">
-                                    {item.quantity} {item.unit}
-                                  </span>
-                                </td>
-
-                                {/* Subtotal */}
-                                <td className="py-3.5 px-4 text-right font-extrabold text-emerald-400 font-mono text-xs sm:text-sm whitespace-nowrap">
-                                  {formatRupiah(item.subtotal)}
-                                </td>
-
-                                {/* Aksi Struk */}
-                                <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedTx(item.originalTx)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white text-xs font-semibold border border-slate-700 transition cursor-pointer"
-                                    title="Buka struk transaksi penjualan ini"
-                                  >
-                                    <Printer className="w-3.5 h-3.5" />
-                                    <span>Struk</span>
-                                  </button>
-                                </td>
-
-                              </tr>
-                            ))}
-                          </tbody>
-                          {/* Total Subtotal Bulan Ini */}
-                          <tfoot className="bg-slate-950/90 border-t-2 border-slate-800 text-xs font-bold text-slate-200">
-                            <tr>
-                              <td colSpan={8} className="py-3 px-4 text-right text-slate-400">
-                                Total Penjualan Bulan {group.monthLabel}:
-                              </td>
-                              <td className="py-3 px-4 text-center text-blue-400 font-extrabold">
-                                {group.totalQuantity.toLocaleString('id-ID')} unit
-                              </td>
-                              <td className="py-3 px-4 text-right text-emerald-400 font-extrabold text-sm">
-                                {formatRupiah(group.totalRevenue)}
-                              </td>
-                              <td className="py-3 px-4"></td>
-                            </tr>
-                          </tfoot>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-
-              {/* Grand Total All Months Footer Card */}
-              {displayedMonthlyGroups.length > 1 && (
-                <div className="p-4 bg-slate-900 border border-slate-800 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2 text-slate-300">
-                    <Layers className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>
-                      Total Akumulasi dari <strong>{displayedMonthlyGroups.length} Kelompok Bulan</strong> di atas:
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-4">
-                    <span className="text-slate-400">
-                      Total: <strong className="text-blue-400 text-sm">{totalQuantitySold.toLocaleString('id-ID')} unit barang</strong>
-                    </span>
-                    <span className="text-slate-400">
-                      Total Omset: <strong className="text-emerald-400 text-base font-extrabold font-mono">{formatRupiah(totalSoldRevenue)}</strong>
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* SUB-TAB 3: UPDATE STOK BARANG (HANYA NOMINAL BELANJA, TANGGAL, KETERANGAN) */}
-      {/* ========================================================================= */}
+      {/* ========================================================= */}
+      {/* 2. UPDATE STOK BARANG (BELANJA STOK BARANG TOKO)          */}
+      {/* ========================================================= */}
       {activeSubTab === 'purchases' && (
         <div className="space-y-6">
           
@@ -1466,10 +794,10 @@ export const ReportView: React.FC = () => {
               <div>
                 <h3 className="font-bold text-sm text-white flex items-center gap-2">
                   <Wallet className="w-4 h-4 text-amber-400" />
-                  <span>Kolom Update Stok Barang (Belanja Stok)</span>
+                  <span>Update Stok Barang (Belanja Stok)</span>
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Kolom ini <strong>hanya memuat Nominal Belanja, Tanggal, dan Keterangan</strong>. Nominal belanja otomatis mengurangi Total Keuntungan Bersih (Laba).
+                  Mencatat pengeluaran belanja stok barang. Pengeluaran ini otomatis memotong total omset toko.
                 </p>
               </div>
 
@@ -1483,7 +811,7 @@ export const ReportView: React.FC = () => {
               </button>
             </div>
 
-            {/* Dedicated Table with ONLY 3 Fields: Tanggal, Nominal Belanja, Keterangan */}
+            {/* Table with 3 Fields: Tanggal, Nominal Belanja, Keterangan */}
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-slate-950/90 text-slate-300 text-[11px] uppercase tracking-wider border-b border-slate-800">
@@ -1500,7 +828,7 @@ export const ReportView: React.FC = () => {
                   {filteredStockPurchases.length === 0 ? (
                     <tr>
                       <td colSpan={4} className="py-12 text-center text-slate-500">
-                        Belum ada catatan belanja stok barang. Klik tombol <strong>+ Tambah Belanja Stok</strong> di atas untuk mencatat pengeluaran belanja stok baru.
+                        Belum ada catatan belanja stok barang. Klik tombol <strong>+ Tambah Belanja Stok</strong> di atas untuk mencatat pengeluaran stok baru.
                       </td>
                     </tr>
                   ) : (
@@ -1519,7 +847,7 @@ export const ReportView: React.FC = () => {
                             <span>{formatRupiah(purchase.amount)}</span>
                           </div>
                           <span className="text-[10px] text-slate-400 font-normal block mt-0.5">
-                            Memotong laba bersih
+                            Memotong total omset
                           </span>
                         </td>
 
@@ -1571,7 +899,7 @@ export const ReportView: React.FC = () => {
                         {formatRupiah(totalBelanjaStok)}
                       </td>
                       <td colSpan={2} className="py-3.5 px-4 text-slate-400 text-xs font-normal">
-                        Nominal belanja sebesar <strong>{formatRupiah(totalBelanjaStok)}</strong> ini telah otomatis memotong Total Keuntungan Bersih (Laba) toko AFSTORE.
+                        Nominal belanja sebesar <strong>{formatRupiah(totalBelanjaStok)}</strong> ini telah otomatis mengurangi Total Omset toko.
                       </td>
                     </tr>
                   </tfoot>
@@ -1583,573 +911,171 @@ export const ReportView: React.FC = () => {
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* SUB-TAB 3: PERSEDIAAN STOK FISIK DARI KATALOG PRODUK      */}
-      {/* ========================================================= */}
-      {activeSubTab === 'catalog' && (
-        <div className="space-y-6">
-          
-          {/* Stock Search & Category Filter */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-            <div className="md:col-span-6 relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-              <input
-                type="text"
-                value={stockSearch}
-                onChange={e => setStockSearch(e.target.value)}
-                placeholder="Cari nama barang atau barcode untuk update stok..."
-                className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500"
-              />
-            </div>
-
-            <div className="md:col-span-6 flex items-center gap-2">
-              <label className="text-xs text-slate-400 whitespace-nowrap">Filter Kategori:</label>
-              <select
-                value={stockCategoryFilter}
-                onChange={e => setStockCategoryFilter(e.target.value)}
-                className="w-full py-2 px-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-purple-500"
-              >
-                {stockCategories.map(cat => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Stock Table with Direct Stock Input and Current Quantities */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-            <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-sm text-white flex items-center gap-2">
-                  <Package className="w-4 h-4 text-purple-400" />
-                  <span>Daftar Persediaan Stok Barang ({filteredStockProducts.length} Produk)</span>
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Tertera jumlah stok barang saat ini dan Anda dapat langsung mengedit atau menambah jumlah fisik barang yang masuk
-                </p>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead className="bg-slate-950/90 text-slate-400 text-[11px] uppercase tracking-wider border-b border-slate-800">
-                  <tr>
-                    <th className="py-3 px-4">Foto & Nama Barang</th>
-                    <th className="py-3 px-4">Kategori & SKU</th>
-                    <th className="py-3 px-4">Harga Jual</th>
-                    <th className="py-3 px-4 bg-purple-950/20 text-purple-300">JUMLAH STOK SAAT INI</th>
-                    <th className="py-3 px-4">Status Persediaan</th>
-                    <th className="py-3 px-4 text-right">Aksi Update Stok</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/80 text-slate-200">
-                  {filteredStockProducts.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-12 text-center text-slate-500">
-                        Tidak ada barang yang cocok dengan pencarian stok.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredStockProducts.map(product => {
-                      const isOutOfStock = product.stock <= 0;
-                      const isLowStock = product.stock > 0 && product.stock <= product.minStockAlert;
-
-                      return (
-                        <tr key={product.id} className="hover:bg-slate-800/40 transition">
-                          
-                          {/* Photo & Name */}
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-3">
-                              <div className="w-12 h-12 rounded-xl bg-slate-950 border border-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
-                                {product.imageUrl ? (
-                                  <img
-                                    src={product.imageUrl}
-                                    alt={product.name}
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <Package className="w-5 h-5 text-slate-500" />
-                                )}
-                              </div>
-                              <div>
-                                <p className="font-bold text-white text-xs sm:text-sm">{product.name}</p>
-                                <span className="text-[11px] text-slate-400">Satuan: {product.unit}</span>
-                              </div>
-                            </div>
-                          </td>
-
-                          {/* Kategori & Code */}
-                          <td className="py-3 px-4">
-                            <span className="px-2 py-0.5 rounded bg-slate-800 text-purple-300 text-[10px] font-semibold">
-                              {product.category}
-                            </span>
-                            <p className="text-[11px] text-slate-500 font-mono mt-1">{product.code}</p>
-                          </td>
-
-                          {/* Harga Jual */}
-                          <td className="py-3 px-4 font-bold text-white">
-                            {formatRupiah(product.price)}
-                          </td>
-
-                          {/* JUMLAH STOK SAAT INI */}
-                          <td className="py-3 px-4 bg-purple-950/10">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`text-base font-extrabold ${
-                                  isOutOfStock
-                                    ? 'text-rose-400'
-                                    : isLowStock
-                                    ? 'text-amber-400'
-                                    : 'text-emerald-400'
-                                }`}
-                              >
-                                {product.stock}
-                              </span>
-                              <span className="text-xs text-slate-300 font-medium">{product.unit}</span>
-                            </div>
-                          </td>
-
-                          {/* Status */}
-                          <td className="py-3 px-4">
-                            {isOutOfStock ? (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-950 text-rose-300 border border-rose-800">
-                                Stok Habis
-                              </span>
-                            ) : isLowStock ? (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-800">
-                                Menipis (≤{product.minStockAlert})
-                              </span>
-                            ) : (
-                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/60 text-emerald-300 border border-emerald-800/50">
-                                Aman
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Quick Restock & Edit Stock */}
-                          <td className="py-3 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {/* Quick + Buttons */}
-                              <button
-                                type="button"
-                                onClick={() => adjustStock(product.id, 10)}
-                                className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-emerald-900/60 hover:text-emerald-300 text-slate-300 text-[11px] font-bold border border-slate-700 transition cursor-pointer"
-                                title="Tambah 10 stok masuk"
-                              >
-                                +10
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => adjustStock(product.id, 50)}
-                                className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-emerald-900/60 hover:text-emerald-300 text-slate-300 text-[11px] font-bold border border-slate-700 transition cursor-pointer"
-                                title="Tambah 50 stok masuk"
-                              >
-                                +50
-                              </button>
-
-                              {/* Edit Exact Stock Button */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingStockProduct(product);
-                                  setNewStockValue(product.stock);
-                                }}
-                                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-md shadow-purple-600/20 transition cursor-pointer"
-                                title="Input Jumlah Stok Manual"
-                              >
-                                <ArrowUpDown className="w-3 h-3" />
-                                <span>Edit Stok</span>
-                              </button>
-                            </div>
-                          </td>
-
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-        </div>
+      {/* MODAL LIHAT & CETAK ULANG STRUK */}
+      {selectedTx && (
+        <ReceiptModal
+          transaction={selectedTx}
+          onClose={() => setSelectedTx(null)}
+        />
       )}
 
-      {/* ========================================================================= */}
-      {/* MODAL: INPUT / UPDATE BELANJA STOK (NOMINAL BELANJA, TANGGAL, KETERANGAN)   */}
-      {/* ========================================================================= */}
+      {/* MODAL INPUT / EDIT BELANJA STOK (3 FIELDS: NOMINAL, TANGGAL, KETERANGAN) */}
       {isPurchaseModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl my-6 text-slate-100">
-            
-            <div className="flex items-center justify-between pb-3.5 border-b border-slate-800">
-              <div className="flex items-center gap-2.5 text-amber-400">
-                <Wallet className="w-5 h-5" />
-                <h3 className="font-extrabold text-base text-white">
-                  {editingPurchase ? 'Edit Belanja Stok Barang' : 'Input Update Belanja Stok Barang'}
-                </h3>
-              </div>
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl animate-scale-in">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <h3 className="font-bold text-white text-base flex items-center gap-2">
+                <Wallet className="w-5 h-5 text-amber-400" />
+                <span>{editingPurchase ? 'Edit Belanja Stok' : 'Tambah Belanja Stok Baru'}</span>
+              </h3>
               <button
                 type="button"
                 onClick={() => setIsPurchaseModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white"
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
               >
-                <X className="w-4 h-4" />
+                ✕
               </button>
             </div>
 
-            <form onSubmit={handleSubmitPurchase} className="py-4 space-y-4">
-              
-              {/* Info box: Menjelaskan hanya 3 isian & otomatis mengurangi laba */}
-              <div className="p-3 bg-amber-950/30 border border-amber-800/40 rounded-xl text-xs text-amber-300 space-y-1">
-                <p className="font-bold flex items-center gap-1.5">
-                  <Info className="w-3.5 h-3.5 shrink-0" />
-                  Isian Update Belanja Stok Barang:
-                </p>
-                <p className="text-[11px] text-amber-200/90 leading-relaxed">
-                  Isikan <strong>Nominal Belanja</strong>, <strong>Tanggal</strong>, dan <strong>Keterangan</strong>. Nominal belanja ini akan otomatis dikurangkan dari Total Keuntungan Bersih (Laba).
-                </p>
-              </div>
-
-              {/* 1. NOMINAL BELANJA */}
+            <form onSubmit={handleSubmitPurchase} className="space-y-4 text-xs sm:text-sm">
+              {/* Field 1: Nominal Belanja */}
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  1. Nominal Belanja (Rp) *
+                <label className="block text-slate-300 font-medium mb-1">
+                  Nominal Belanja (Rp) <span className="text-rose-400">*</span>
                 </label>
                 <div className="relative">
-                  <span className="absolute left-3.5 top-3 text-slate-400 font-bold text-sm">Rp</span>
+                  <span className="absolute left-3 top-2.5 font-bold text-slate-400">Rp</span>
                   <input
                     type="number"
                     min="1"
-                    step="1"
                     required
                     value={purchaseForm.amount}
                     onChange={e => setPurchaseForm({ ...purchaseForm, amount: e.target.value })}
-                    placeholder="Contoh: 150000"
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-base font-extrabold text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    placeholder="0"
+                    className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono font-bold text-base focus:outline-none focus:border-amber-500"
                   />
                 </div>
-                {Number(purchaseForm.amount) > 0 && (
-                  <p className="text-[11px] text-amber-400 mt-1">
-                    Terbaca: <strong>{formatRupiah(Number(purchaseForm.amount))}</strong>
-                  </p>
-                )}
+                <span className="text-[11px] text-slate-500 mt-1 block">
+                  Nominal belanja akan otomatis memotong total omset toko
+                </span>
               </div>
 
-              {/* 2. TANGGAL */}
+              {/* Field 2: Tanggal */}
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  2. Tanggal Belanja *
+                <label className="block text-slate-300 font-medium mb-1">
+                  Tanggal Belanja <span className="text-rose-400">*</span>
                 </label>
                 <input
                   type="date"
                   required
                   value={purchaseForm.date}
                   onChange={e => setPurchaseForm({ ...purchaseForm, date: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs sm:text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white focus:outline-none focus:border-amber-500"
                 />
               </div>
 
-              {/* 3. KETERANGAN */}
+              {/* Field 3: Keterangan */}
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  3. Keterangan Belanja Stok *
+                <label className="block text-slate-300 font-medium mb-1">
+                  Keterangan Barang yang Dibeli <span className="text-rose-400">*</span>
                 </label>
                 <textarea
+                  rows={2}
                   required
-                  rows={3}
                   value={purchaseForm.description}
                   onChange={e => setPurchaseForm({ ...purchaseForm, description: e.target.value })}
-                  placeholder="Contoh: Belanja beras 5 sak dan minyak goreng di agen sembako pasar"
-                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  placeholder="Contoh: Kulakan beras 5 karung dan minyak goreng 2 kardus"
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white focus:outline-none focus:border-amber-500 resize-none"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
                 <button
                   type="button"
                   onClick={() => setIsPurchaseModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition cursor-pointer"
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-medium transition cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-lg shadow-amber-600/30 transition cursor-pointer flex items-center gap-1.5"
+                  className="px-5 py-2 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl shadow-lg shadow-amber-600/30 transition cursor-pointer"
                 >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{editingPurchase ? 'Simpan Perubahan' : 'Catat Belanja Stok'}</span>
+                  {editingPurchase ? 'Simpan Perubahan' : 'Catat Belanja'}
                 </button>
               </div>
-
             </form>
-
           </div>
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* MODAL: HAPUS CATATAN BELANJA STOK                         */}
-      {/* ========================================================= */}
-      {purchaseToDelete && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl my-6 text-slate-100">
-            
-            <div className="flex items-center justify-between pb-3.5 border-b border-slate-800">
-              <div className="flex items-center gap-2.5 text-rose-400">
-                <Trash2 className="w-5 h-5" />
-                <h3 className="font-extrabold text-base text-white">Hapus Catatan Belanja Stok</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPurchaseToDelete(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="py-4 space-y-3">
-              <p className="text-xs text-slate-300">
-                Apakah Anda yakin ingin menghapus catatan belanja stok ini?
-              </p>
-
-              <div className="p-3.5 bg-slate-950 border border-slate-800 rounded-xl space-y-1 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Nominal Belanja:</span>
-                  <span className="font-extrabold text-amber-300">{formatRupiah(purchaseToDelete.amount)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Tanggal:</span>
-                  <span className="text-slate-200">{formatDateIndo(purchaseToDelete.date)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Keterangan:</span>
-                  <span className="text-slate-200 truncate max-w-[200px]">{purchaseToDelete.description}</span>
-                </div>
-              </div>
-
-              <p className="text-[11px] text-emerald-400">
-                Setelah dihapus, pemotongan nominal {formatRupiah(purchaseToDelete.amount)} akan dibatalkan sehingga Total Keuntungan Bersih (Laba) akan bertambah kembali.
-              </p>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={() => setPurchaseToDelete(null)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDeletePurchase}
-                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-lg shadow-rose-600/30 transition cursor-pointer flex items-center gap-1.5"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Hapus Catatan Ini</span>
-              </button>
-            </div>
-
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================= */}
-      {/* MODAL: KONFIRMASI HAPUS STRUK                             */}
-      {/* ========================================================= */}
+      {/* MODAL HAPUS TRANSAKSI STRUK */}
       {txToDelete && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl my-6 text-slate-100">
-            
-            <div className="flex items-center justify-between pb-3.5 border-b border-slate-800">
-              <div className="flex items-center gap-2.5 text-rose-400">
-                <Trash2 className="w-5 h-5" />
-                <h3 className="font-extrabold text-base text-white">Hapus Riwayat Struk</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTxToDelete(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="py-4 space-y-3">
-              <div className="p-3.5 bg-slate-950 border border-slate-800 rounded-xl space-y-1 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-slate-400">No. Nota:</span>
-                  <span className="font-mono font-bold text-emerald-400">{txToDelete.receiptNumber}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Total Belanja:</span>
-                  <span className="font-bold text-white">{formatRupiah(txToDelete.total)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Keuntungan (Laba):</span>
-                  <span className="font-bold text-emerald-400">+{formatRupiah(txToDelete.totalProfit)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Kasir:</span>
-                  <span className="text-slate-300">{txToDelete.cashierName}</span>
-                </div>
-              </div>
-
-              {/* Checkbox to restore stock */}
-              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer text-xs">
-                <input
-                  type="checkbox"
-                  checked={restoreStockOnDelete}
-                  onChange={e => setRestoreStockOnDelete(e.target.checked)}
-                  className="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer"
-                />
-                <span className="text-slate-300 leading-snug">
-                  <strong>Kembalikan stok barang yang dibeli</strong> ke persediaan katalog (Otomatis restock sejumlah barang dalam nota ini).
-                </span>
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-sm p-5 space-y-4 shadow-2xl">
+            <h4 className="font-bold text-white text-base">Hapus Struk Penjualan?</h4>
+            <p className="text-xs text-slate-400">
+              Apakah Anda yakin ingin menghapus struk <strong className="text-white">#{txToDelete.receiptNumber}</strong>?
+            </p>
+            <div className="p-2.5 bg-slate-950 border border-slate-800 rounded-xl flex items-center justify-between text-xs">
+              <label htmlFor="restoreStock" className="text-slate-300 font-medium cursor-pointer">
+                Kembalikan stok barang yang terjual?
               </label>
+              <input
+                id="restoreStock"
+                type="checkbox"
+                checked={restoreStockOnDelete}
+                onChange={e => setRestoreStockOnDelete(e.target.checked)}
+                className="w-4 h-4 text-emerald-500 rounded border-slate-700 focus:ring-0 cursor-pointer"
+              />
             </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setTxToDelete(null)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition cursor-pointer"
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDeleteTx}
-                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-lg shadow-rose-600/30 transition cursor-pointer flex items-center gap-1.5"
+                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-bold cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Hapus Struk Ini</span>
+                Ya, Hapus Struk
               </button>
             </div>
-
           </div>
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* MODAL: INPUT / EDIT STOK KATALOG BARANG                   */}
-      {/* ========================================================= */}
-      {editingStockProduct && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl my-6 text-slate-100">
-            
-            <div className="flex items-center justify-between pb-3.5 border-b border-slate-800">
-              <div className="flex items-center gap-2.5 text-purple-400">
-                <Package className="w-5 h-5" />
-                <h3 className="font-extrabold text-base text-white">Update Jumlah Stok Barang</h3>
-              </div>
+      {/* MODAL HAPUS BELANJA STOK */}
+      {purchaseToDelete && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-sm p-5 space-y-4 shadow-2xl">
+            <h4 className="font-bold text-white text-base">Hapus Catatan Belanja Stok?</h4>
+            <p className="text-xs text-slate-400">
+              Apakah Anda yakin ingin menghapus catatan belanja stok sebesar <strong className="text-amber-300">{formatRupiah(purchaseToDelete.amount)}</strong>?
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setEditingStockProduct(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white"
+                onClick={() => setPurchaseToDelete(null)}
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeletePurchase}
+                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Ya, Hapus
               </button>
             </div>
-
-            <form onSubmit={handleSaveStock} className="py-4 space-y-4">
-              
-              {/* Product Info Preview */}
-              <div className="flex items-center gap-3 p-3 bg-slate-950 border border-slate-800 rounded-xl">
-                <div className="w-12 h-12 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
-                  {editingStockProduct.imageUrl ? (
-                    <img
-                      src={editingStockProduct.imageUrl}
-                      alt={editingStockProduct.name}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <Package className="w-5 h-5 text-slate-500" />
-                  )}
-                </div>
-                <div>
-                  <p className="font-bold text-white text-xs sm:text-sm">{editingStockProduct.name}</p>
-                  <p className="text-[11px] text-slate-400">
-                    Stok Sekarang: <strong className="text-purple-300">{editingStockProduct.stock} {editingStockProduct.unit}</strong>
-                  </p>
-                </div>
-              </div>
-
-              {/* Input Jumlah Stok Baru */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Input Jumlah Stok Baru ({editingStockProduct.unit})
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  required
-                  value={newStockValue}
-                  onChange={e => setNewStockValue(Number(e.target.value) || 0)}
-                  placeholder="Masukkan jumlah stok baru"
-                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-lg font-bold text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
-                />
-              </div>
-
-              {/* Quick Restock Buttons */}
-              <div>
-                <span className="text-[11px] text-slate-400 block mb-1">
-                  Tambah Cepat dari Stok Sekarang (+ Barang Masuk):
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {[5, 10, 20, 50, 100].map(addQty => (
-                    <button
-                      key={addQty}
-                      type="button"
-                      onClick={() => setNewStockValue(editingStockProduct.stock + addQty)}
-                      className="text-xs px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-purple-900/60 hover:text-purple-200 text-slate-300 border border-slate-700 transition cursor-pointer"
-                    >
-                      +{addQty}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setNewStockValue(editingStockProduct.stock)}
-                    className="text-xs px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400 border border-slate-700 hover:text-white"
-                  >
-                    Reset
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setEditingStockProduct(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow-lg shadow-purple-600/30 transition cursor-pointer flex items-center gap-1.5"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Simpan Jumlah Stok</span>
-                </button>
-              </div>
-
-            </form>
-
           </div>
         </div>
       )}
-
-      {/* Thermal Receipt Modal for Reprinting */}
-      <ReceiptModal
-        transaction={selectedTx}
-        onClose={() => setSelectedTx(null)}
-      />
 
     </div>
   );
