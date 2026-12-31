@@ -100,7 +100,7 @@ export const ReportView: React.FC = () => {
         t.cashierName.toLowerCase().includes(searchQuery.toLowerCase());
 
       return matchDate && matchCashier && matchSearch;
-    });
+    }).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   }, [transactions, dateFilter, selectedCashier, searchQuery]);
 
   // Filtered Stock Purchases (Update Stok Barang)
@@ -127,7 +127,7 @@ export const ReportView: React.FC = () => {
         sp.amount.toString().includes(searchQuery);
 
       return matchDate && matchSearch;
-    });
+    }).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   }, [stockPurchases, dateFilter, searchQuery]);
 
   // Aggregated metrics: Omset berkurang dengan adanya update belanja stok barang
@@ -561,7 +561,7 @@ export const ReportView: React.FC = () => {
 
           {/* Transactions Table */}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-            <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+            <div className="p-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 className="font-bold text-sm text-white flex items-center gap-2">
                   <Receipt className="w-4 h-4 text-emerald-400" />
@@ -573,6 +573,9 @@ export const ReportView: React.FC = () => {
                     : 'Riwayat struk transaksi penjualan kasir lengkap dengan tombol cetak ulang struk'}
                 </p>
               </div>
+              <span className="text-xs font-mono text-slate-400">
+                Urutan: Tanggal pertama di atas
+              </span>
             </div>
 
             <div className="overflow-x-auto">
@@ -797,7 +800,7 @@ export const ReportView: React.FC = () => {
                   <span>Update Stok Barang (Belanja Stok)</span>
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Mencatat pengeluaran belanja stok barang. Pengeluaran ini otomatis memotong total omset toko.
+                  Mencatat pengeluaran belanja stok barang. Pengeluaran ini otomatis memotong total omset toko. (Urutan: Tanggal pertama di atas)
                 </p>
               </div>
 

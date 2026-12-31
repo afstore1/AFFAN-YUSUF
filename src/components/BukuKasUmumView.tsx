@@ -243,10 +243,8 @@ export const BukuKasUmumView: React.FC = () => {
     });
   }, [recordsWithBalance, dateFilter, selectedMonth, typeFilter, searchQuery]);
 
-  // Tampilan tabel dibalik: dari transaksi terbaru di atas
-  const displayRecords = useMemo(() => {
-    return [...filteredRecords].reverse();
-  }, [filteredRecords]);
+  // Tampilan tabel urut kronologis: tanggal pertama di atas, tanggal akhir di bawah
+  const displayRecords = filteredRecords;
 
   // Ringkasan Total
   const totalPenerimaan = useMemo(() => {
@@ -272,7 +270,7 @@ export const BukuKasUmumView: React.FC = () => {
       }
     });
     return Array.from(map.entries())
-      .sort((a, b) => b[0].localeCompare(a[0]))
+      .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([key, label]) => ({ key, label }));
   }, [recordsWithBalance]);
 
@@ -613,7 +611,7 @@ export const BukuKasUmumView: React.FC = () => {
             </p>
           </div>
           <span className="text-xs font-mono text-slate-400">
-            Urutan: Transaksi terbaru di atas
+            Urutan: Tanggal pertama di atas
           </span>
         </div>
 

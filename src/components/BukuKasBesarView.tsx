@@ -223,8 +223,8 @@ export const BukuKasBesarView: React.FC = () => {
       };
     });
 
-    // Tampilkan urut dari bulan terbaru
-    return withCumulative.reverse();
+    // Tampilkan urut kronologis dari bulan pertama di atas sampai bulan terakhir di bawah
+    return withCumulative;
   }, [ledgerEntries]);
 
   // Export CSV Buku Kas Besar
@@ -461,7 +461,7 @@ export const BukuKasBesarView: React.FC = () => {
       {/* SUB-TAB 1: REKAPITULASI BULANAN BUKU KAS BESAR */}
       {activeTab === 'monthly' && (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl space-y-0">
-          <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+          <div className="p-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="font-bold text-sm text-white flex items-center gap-2">
                 <CalendarRange className="w-4 h-4 text-indigo-400" />
@@ -471,6 +471,9 @@ export const BukuKasBesarView: React.FC = () => {
                 Ikhtisar total penerimaan, belanja stok, surplus/defisit bersih, dan saldo kas kumulatif setiap bulannya
               </p>
             </div>
+            <span className="text-xs font-mono text-slate-400">
+              Urutan: Bulan pertama di atas
+            </span>
           </div>
 
           <div className="overflow-x-auto">
@@ -639,8 +642,6 @@ export const BukuKasBesarView: React.FC = () => {
                       if (selectedAccount === 'operational') return e.accountCategory === 'operasional';
                       return true;
                     })
-                    .slice()
-                    .reverse()
                     .map((item, index) => (
                       <tr key={item.id} className="hover:bg-slate-800/40 transition">
                         <td className="py-3.5 px-3 text-center text-slate-500 font-mono text-xs">

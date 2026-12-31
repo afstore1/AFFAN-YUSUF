@@ -268,7 +268,7 @@ export const PosProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         snapshot.forEach((docSnap) => {
           txs.push(docSnap.data() as Transaction);
         });
-        txs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+        txs.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
         setTransactions(txs);
         setSyncStatus('synced');
         setLastSyncTime(new Date().toLocaleTimeString('id-ID'));
@@ -287,7 +287,7 @@ export const PosProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         snapshot.forEach((docSnap) => {
           sps.push(docSnap.data() as StockPurchase);
         });
-        sps.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+        sps.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
         setStockPurchases(sps);
         setSyncStatus('synced');
         setLastSyncTime(new Date().toLocaleTimeString('id-ID'));
@@ -343,7 +343,7 @@ export const PosProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         snapshot.forEach((docSnap) => {
           ces.push(docSnap.data() as CashEntry);
         });
-        ces.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+        ces.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
         setCashEntries(ces);
         setSyncStatus('synced');
         setLastSyncTime(new Date().toLocaleTimeString('id-ID'));
@@ -522,13 +522,13 @@ export const PosProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const txSnap = await getDocs(collection(db, 'transactions'));
       const txs: Transaction[] = [];
       txSnap.forEach(d => txs.push(d.data() as Transaction));
-      txs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      txs.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
       setTransactions(txs);
 
       const spSnap = await getDocs(collection(db, 'stockPurchases'));
       const sps: StockPurchase[] = [];
       spSnap.forEach(d => sps.push(d.data() as StockPurchase));
-      sps.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      sps.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
       setStockPurchases(sps);
 
       const setSnap = await getDoc(doc(db, 'settings', 'store'));
@@ -1009,7 +1009,7 @@ export const PosProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
 
     setProducts(updatedProducts);
-    setTransactions(prev => [newTransaction, ...prev]);
+    setTransactions(prev => [...prev, newTransaction].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()));
     const cartCopy = [...cart];
     setCart([]);
 
@@ -1085,7 +1085,7 @@ export const PosProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       createdAt: new Date().toISOString(),
     };
 
-    setStockPurchases(prev => [newPurchase, ...prev]);
+    setStockPurchases(prev => [...prev, newPurchase].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()));
 
     setDoc(doc(db, 'stockPurchases', newPurchase.id), sanitizeForFirestore(newPurchase)).catch(e => 
       handleFirestoreError(e, OperationType.CREATE, `stockPurchases/${newPurchase.id}`)
@@ -1107,7 +1107,7 @@ export const PosProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       description: data.description.trim() || target.description,
     };
 
-    setStockPurchases(prev => prev.map(sp => sp.id === id ? { ...sp, ...updates } : sp));
+    setStockPurchases(prev => prev.map(sp => sp.id === id ? { ...sp, ...updates } : sp).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()));
 
     updateDoc(doc(db, 'stockPurchases', id), sanitizeForFirestore(updates)).catch(e => 
       handleFirestoreError(e, OperationType.UPDATE, `stockPurchases/${id}`)
@@ -1145,7 +1145,7 @@ export const PosProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       createdAt: new Date().toISOString(),
     };
 
-    setCashEntries(prev => [newEntry, ...prev]);
+    setCashEntries(prev => [...prev, newEntry].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()));
 
     setDoc(doc(db, 'cashEntries', newId), sanitizeForFirestore(newEntry)).catch(e => 
       handleFirestoreError(e, OperationType.CREATE, `cashEntries/${newId}`)
@@ -1167,7 +1167,7 @@ export const PosProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       sanitizedUpdates.description = sanitizedUpdates.description.trim();
     }
 
-    setCashEntries(prev => prev.map(ce => ce.id === id ? { ...ce, ...sanitizedUpdates } : ce));
+    setCashEntries(prev => prev.map(ce => ce.id === id ? { ...ce, ...sanitizedUpdates } : ce).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()));
 
     updateDoc(doc(db, 'cashEntries', id), sanitizeForFirestore(sanitizedUpdates)).catch(e => 
       handleFirestoreError(e, OperationType.UPDATE, `cashEntries/${id}`)
