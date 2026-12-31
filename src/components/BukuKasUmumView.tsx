@@ -32,8 +32,7 @@ interface CombinedCashRecord {
   pengeluaran: number;
   monthKey: string;
   monthLabel: string;
-  sortOrder?: number; // 0 = barang/normal, 1 = potongan diskon, 2 = ppn
-  isDiscount?: boolean;
+  discountAmount?: number;
   rawEntry?: CashEntry;
 }
 
@@ -93,12 +92,44 @@ export const BukuKasUmumView: React.FC = () => {
       const monthLabel = isValid ? formatMonthYearIndo(tx.date) : 'Lainnya';
 
       if (tx.items && tx.items.length > 0) {
+        const itemSubtotals = tx.items.map(item => item.subtotal || (item.price * item.quantity));
+        const rawTxSubtotal = itemSubtotals.reduce((sum, s) => sum + s, 0);
+        const totalDiscount = Math.max(0, tx.discount || 0);
+        const totalTax = Math.max(0, tx.tax || 0);
+        let remainingDiscount = totalDiscount;
+        let remainingTax = totalTax;
+
         tx.items.forEach((item, itemIdx) => {
           const qtyText = item.quantity > 1 ? ` (${item.quantity} ${item.unit || 'pcs'})` : '';
-          const subtotal = item.subtotal || (item.price * item.quantity);
+          const subtotal = itemSubtotals[itemIdx];
+          const isLastItem = itemIdx === tx.items.length - 1;
+
+          // Potong diskon langsung ke nominal barang tanpa menambah baris baru
+          let allocatedDiscount = 0;
+          if (totalDiscount > 0) {
+            if (isLastItem) {
+              allocatedDiscount = Math.max(0, remainingDiscount);
+            } else if (rawTxSubtotal > 0) {
+              allocatedDiscount = Math.min(remainingDiscount, Math.round((subtotal / rawTxSubtotal) * totalDiscount));
+            }
+            remainingDiscount -= allocatedDiscount;
+          }
+
+          // Jika ada PPN, langsung sertakan proporsional ke nominal penerimaan tanpa menambah baris baru
+          let allocatedTax = 0;
+          if (totalTax > 0) {
+            if (isLastItem) {
+              allocatedTax = Math.max(0, remainingTax);
+            } else if (rawTxSubtotal > 0) {
+              allocatedTax = Math.min(remainingTax, Math.round((subtotal / rawTxSubtotal) * totalTax));
+            }
+            remainingTax -= allocatedTax;
+          }
+
+          const netPenerimaan = subtotal - allocatedDiscount + allocatedTax;
           const costPrice = item.costPrice || productCostMap.get(item.productId) || 0;
           const costTotal = costPrice * item.quantity;
-          const itemProfit = Math.max(0, subtotal - costTotal);
+          const itemProfit = (subtotal - costTotal) - allocatedDiscount;
 
           list.push({
             id: `tx-${tx.id}-${item.productId || itemIdx}-${itemIdx}`,
@@ -108,68 +139,29 @@ export const BukuKasUmumView: React.FC = () => {
             namaBarangTerjual: `${item.name}${qtyText}`,
             fullDateWithDay,
             timeStr,
-            penerimaan: subtotal,
+            penerimaan: netPenerimaan,
             keuntungan: itemProfit,
             pengeluaran: 0,
+            discountAmount: allocatedDiscount,
             monthKey,
             monthLabel,
-            sortOrder: 0,
           });
         });
-
-        // Sinkronkan potongan diskon penjualan agar penerimaan, keuntungan & saldo berjalan sama persis dengan struk
-        if (tx.discount && tx.discount > 0) {
-          list.push({
-            id: `tx-${tx.id}-discount`,
-            sourceType: 'pos_transaction',
-            type: 'in',
-            date: tx.date,
-            namaBarangTerjual: `Diskon Penjualan (Nota #${tx.receiptNumber})`,
-            fullDateWithDay,
-            timeStr,
-            penerimaan: -tx.discount,
-            keuntungan: -tx.discount,
-            pengeluaran: 0,
-            monthKey,
-            monthLabel,
-            sortOrder: 1,
-            isDiscount: true,
-          });
-        }
-
-        // Sinkronkan PPN jika aktif pada transaksi
-        if (tx.tax && tx.tax > 0) {
-          list.push({
-            id: `tx-${tx.id}-tax`,
-            sourceType: 'pos_transaction',
-            type: 'in',
-            date: tx.date,
-            namaBarangTerjual: `PPN Penjualan (Nota #${tx.receiptNumber})`,
-            fullDateWithDay,
-            timeStr,
-            penerimaan: tx.tax,
-            keuntungan: 0,
-            pengeluaran: 0,
-            monthKey,
-            monthLabel,
-            sortOrder: 2,
-          });
-        }
       } else {
         list.push({
           id: `tx-${tx.id}`,
           sourceType: 'pos_transaction',
           type: 'in',
           date: tx.date,
-          namaBarangTerjual: `Penjualan Kasir (Nota #${tx.receiptNumber})${tx.discount > 0 ? ` • Diskon -${formatRupiah(tx.discount)}` : ''}`,
+          namaBarangTerjual: `Penjualan Kasir (Nota #${tx.receiptNumber})`,
           fullDateWithDay,
           timeStr,
           penerimaan: tx.total,
           keuntungan: tx.totalProfit || 0,
           pengeluaran: 0,
+          discountAmount: tx.discount || 0,
           monthKey,
           monthLabel,
-          sortOrder: 0,
         });
       }
     });
@@ -225,12 +217,8 @@ export const BukuKasUmumView: React.FC = () => {
       });
     });
 
-    // Urutkan kronologis dari tanggal terlama ke terbaru; pada transaksi sama, barang tampil dulu lalu baris diskon/PPN
-    list.sort((a, b) => {
-      const timeDiff = new Date(a.date).getTime() - new Date(b.date).getTime();
-      if (timeDiff !== 0) return timeDiff;
-      return (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
-    });
+    // Urutkan kronologis dari tanggal terlama ke terbaru
+    list.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     return list;
   }, [transactions, stockPurchases, cashEntries, productCostMap]);
 
@@ -681,7 +669,7 @@ export const BukuKasUmumView: React.FC = () => {
                 </tr>
               ) : (
                 displayRecords.map((item, index) => (
-                  <tr key={item.id} className={item.isDiscount ? 'bg-amber-950/15 hover:bg-amber-950/25 transition' : 'hover:bg-slate-800/40 transition'}>
+                  <tr key={item.id} className="hover:bg-slate-800/40 transition">
                     
                     {/* 1. Nomor */}
                     <td className="py-3.5 px-3 text-center text-slate-400 font-mono text-xs">
@@ -692,14 +680,14 @@ export const BukuKasUmumView: React.FC = () => {
                     <td className="py-3.5 px-4">
                       <div className="flex flex-col gap-0.5">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`font-semibold text-xs sm:text-sm ${item.isDiscount ? 'text-amber-300' : 'text-white'}`}>
+                          <span className="font-semibold text-xs sm:text-sm text-white">
                             {item.namaBarangTerjual}
                           </span>
-                          {item.isDiscount && (
-                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800/70">
-                              Potongan Diskon
+                          {item.discountAmount && item.discountAmount > 0 ? (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-300 border border-amber-800/60">
+                              Diskon -{formatRupiah(item.discountAmount)}
                             </span>
-                          )}
+                          ) : null}
                         </div>
                         <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-medium">
                           <Calendar className="w-3 h-3 text-slate-500 shrink-0" />
