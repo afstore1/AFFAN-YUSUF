@@ -4,6 +4,7 @@ import { Product, Transaction } from '../types';
 import { formatRupiah } from '../utils/format';
 import { PaymentModal } from './PaymentModal';
 import { ReceiptModal } from './ReceiptModal';
+import { QuickItemModal } from './QuickItemModal';
 import { 
   Search, 
   ShoppingCart, 
@@ -13,9 +14,9 @@ import {
   ScanLine, 
   Package, 
   ArrowRight, 
-  Sparkles,
   ShoppingBag,
-  Info
+  Zap,
+  CheckCircle2
 } from 'lucide-react';
 
 export const PosView: React.FC = () => {
@@ -37,7 +38,24 @@ export const PosView: React.FC = () => {
 
   // Modals
   const [isPaymentOpen, setIsPaymentOpen] = useState(false);
+  const [isQuickItemOpen, setIsQuickItemOpen] = useState(false);
+  const [quickItemInitialName, setQuickItemInitialName] = useState('');
   const [lastTransaction, setLastTransaction] = useState<Transaction | null>(null);
+  const [toastMessage, setToastMessage] = useState('');
+
+  const openQuickItemModal = (prefillName: string = '') => {
+    setQuickItemInitialName(prefillName);
+    setIsQuickItemOpen(true);
+  };
+
+  const handleQuickItemAdded = (product: Product, qty: number, savedToCatalog: boolean) => {
+    addToCart(product, qty);
+    const label = savedToCatalog
+      ? `"${product.name}" (${qty} ${product.unit}) disimpan ke katalog & ditambahkan ke keranjang.`
+      : `"${product.name}" (${qty} ${product.unit}) ditambahkan sebagai barang ready ke keranjang.`;
+    setToastMessage(label);
+    setTimeout(() => setToastMessage(''), 3500);
+  };
 
   // Extract unique categories
   const categories = useMemo(() => {
@@ -114,18 +132,37 @@ export const PosView: React.FC = () => {
           </div>
         </div>
 
-        {/* Quick action for Super Admin to add new items */}
-        {currentUser?.role === 'super_admin' && (
+        {/* Quick actions */}
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
           <button
             type="button"
-            onClick={() => setActiveTab('products')}
-            className="flex items-center gap-2 px-3 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-semibold shadow-md shadow-purple-600/20 transition cursor-pointer self-start sm:self-auto shrink-0"
+            onClick={() => openQuickItemModal('')}
+            className="flex items-center gap-1.5 px-3 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold shadow-md shadow-amber-600/20 transition cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
-            <span>Tambah Barang Baru</span>
+            <Zap className="w-4 h-4" />
+            <span>+ Barang Dadakan</span>
           </button>
-        )}
+
+          {currentUser?.role === 'super_admin' && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('products')}
+              className="flex items-center gap-1.5 px-3 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-semibold shadow-md shadow-purple-600/20 transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Katalog Barang</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Feedback Toast */}
+      {toastMessage && (
+        <div className="mb-4 p-3 bg-amber-950/80 border border-amber-800/80 rounded-xl text-xs text-amber-200 flex items-center gap-2 shadow-lg">
+          <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
 
       {/* Main Grid: Catalog (Left) + Cart (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -188,12 +225,28 @@ export const PosView: React.FC = () => {
 
           {/* Product Cards Grid */}
           {filteredProducts.length === 0 ? (
-            <div className="p-12 text-center bg-slate-900/40 border border-slate-800 rounded-2xl">
-              <Package className="w-12 h-12 text-slate-600 mx-auto mb-3" />
-              <p className="text-slate-300 font-bold text-sm">Barang Tidak Ditemukan</p>
-              <p className="text-slate-500 text-xs mt-1">
-                Tidak ada barang yang cocok dengan kata kunci "{searchQuery}".
-              </p>
+            <div className="p-10 sm:p-12 text-center bg-slate-900/40 border border-slate-800 rounded-2xl space-y-3">
+              <Package className="w-12 h-12 text-slate-600 mx-auto" />
+              <div>
+                <p className="text-slate-300 font-bold text-sm">Barang Belum Ada di Katalog</p>
+                <p className="text-slate-500 text-xs mt-1">
+                  {searchQuery.trim()
+                    ? `Tidak ada barang yang cocok dengan kata kunci "${searchQuery}".`
+                    : 'Belum ada barang pada kategori ini.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openQuickItemModal(searchQuery)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-amber-600/20 transition cursor-pointer"
+              >
+                <Zap className="w-4 h-4" />
+                <span>
+                  {searchQuery.trim()
+                    ? `Input "${searchQuery.trim()}" sebagai Barang Dadakan`
+                    : 'Input Barang Dadakan'}
+                </span>
+              </button>
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
@@ -311,17 +364,28 @@ export const PosView: React.FC = () => {
                 </span>
               </div>
 
-              {cart.length > 0 && (
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={clearCart}
-                  className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1 transition cursor-pointer"
-                  title="Hapus semua item dari keranjang"
+                  onClick={() => openQuickItemModal('')}
+                  className="text-[11px] font-bold px-2 py-1 rounded-lg bg-amber-950/70 hover:bg-amber-900/80 text-amber-300 border border-amber-800/70 flex items-center gap-1 transition cursor-pointer"
+                  title="Tambah barang dadakan ke keranjang"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Kosongkan</span>
+                  <Zap className="w-3 h-3" />
+                  <span>Dadakan</span>
                 </button>
-              )}
+                {cart.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearCart}
+                    className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1 transition cursor-pointer"
+                    title="Hapus semua item dari keranjang"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Kosongkan</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Cart Items List */}
@@ -335,77 +399,95 @@ export const PosView: React.FC = () => {
               </div>
             ) : (
               <div className="divide-y divide-slate-800/80 max-h-[350px] overflow-y-auto pr-1 my-2">
-                {cart.map(item => (
-                  <div key={item.product.id} className="py-3 flex items-center justify-between gap-3">
-                    
-                    {/* Item info */}
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <div className="w-10 h-10 rounded-lg bg-slate-950 border border-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
-                        {item.product.imageUrl ? (
-                          <img
-                            src={item.product.imageUrl}
-                            alt={item.product.name}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <Package className="w-4 h-4 text-slate-500" />
-                        )}
+                {cart.map(item => {
+                  const isCustomItem = item.product.id.startsWith('custom-');
+                  const isAtStockLimit = !isCustomItem && item.quantity >= item.product.stock;
+
+                  return (
+                    <div key={item.product.id} className="py-3 flex items-center justify-between gap-3">
+                      
+                      {/* Item info */}
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <div className={`w-10 h-10 rounded-lg border overflow-hidden shrink-0 flex items-center justify-center ${
+                          isCustomItem
+                            ? 'bg-amber-950/50 border-amber-800/70'
+                            : 'bg-slate-950 border-slate-800'
+                        }`}>
+                          {item.product.imageUrl ? (
+                            <img
+                              src={item.product.imageUrl}
+                              alt={item.product.name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : isCustomItem ? (
+                            <Zap className="w-4 h-4 text-amber-400" />
+                          ) : (
+                            <Package className="w-4 h-4 text-slate-500" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-xs font-bold text-slate-100 truncate">
+                              {item.product.name}
+                            </p>
+                            {isCustomItem && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800/70 shrink-0">
+                                Dadakan
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-400">
+                            {formatRupiah(item.product.price)} / {item.product.unit}
+                          </p>
+                        </div>
                       </div>
-                      <div className="truncate">
-                        <p className="text-xs font-bold text-slate-100 truncate">
-                          {item.product.name}
-                        </p>
-                        <p className="text-[11px] text-slate-400">
-                          {formatRupiah(item.product.price)} / {item.product.unit}
-                        </p>
+
+                      {/* Qty controller */}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => updateCartQuantity(item.product.id, item.quantity - 1)}
+                          className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition cursor-pointer"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+
+                        <span className="w-7 text-center font-bold text-xs text-white">
+                          {item.quantity}
+                        </span>
+
+                        <button
+                          type="button"
+                          disabled={isAtStockLimit}
+                          onClick={() => updateCartQuantity(item.product.id, item.quantity + 1)}
+                          className={`w-6 h-6 rounded-lg flex items-center justify-center transition cursor-pointer ${
+                            isAtStockLimit
+                              ? 'bg-slate-800 text-slate-600 cursor-not-allowed'
+                              : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                          }`}
+                          title={isAtStockLimit ? 'Mencapai batas stok' : 'Tambah Qty'}
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
                       </div>
+
+                      {/* Subtotal & Delete */}
+                      <div className="text-right shrink-0 min-w-[70px]">
+                        <p className="text-xs font-bold text-emerald-400">
+                          {formatRupiah(item.product.price * item.quantity)}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => removeFromCart(item.product.id)}
+                          className="text-[10px] text-slate-500 hover:text-rose-400 transition cursor-pointer"
+                        >
+                          Hapus
+                        </button>
+                      </div>
+
                     </div>
-
-                    {/* Qty controller */}
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => updateCartQuantity(item.product.id, item.quantity - 1)}
-                        className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition cursor-pointer"
-                      >
-                        <Minus className="w-3 h-3" />
-                      </button>
-
-                      <span className="w-7 text-center font-bold text-xs text-white">
-                        {item.quantity}
-                      </span>
-
-                      <button
-                        type="button"
-                        disabled={item.quantity >= item.product.stock}
-                        onClick={() => updateCartQuantity(item.product.id, item.quantity + 1)}
-                        className={`w-6 h-6 rounded-lg flex items-center justify-center transition cursor-pointer ${
-                          item.quantity >= item.product.stock
-                            ? 'bg-slate-800 text-slate-600 cursor-not-allowed'
-                            : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-                        }`}
-                        title={item.quantity >= item.product.stock ? 'Mencapai batas stok' : 'Tambah Qty'}
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                    </div>
-
-                    {/* Subtotal & Delete */}
-                    <div className="text-right shrink-0 min-w-[70px]">
-                      <p className="text-xs font-bold text-emerald-400">
-                        {formatRupiah(item.product.price * item.quantity)}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => removeFromCart(item.product.id)}
-                        className="text-[10px] text-slate-500 hover:text-rose-400 transition cursor-pointer"
-                      >
-                        Hapus
-                      </button>
-                    </div>
-
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -447,6 +529,14 @@ export const PosView: React.FC = () => {
         </div>
 
       </div>
+
+      {/* Quick Item (Barang Dadakan) Modal */}
+      <QuickItemModal
+        isOpen={isQuickItemOpen}
+        initialName={quickItemInitialName}
+        onClose={() => setIsQuickItemOpen(false)}
+        onAddItem={handleQuickItemAdded}
+      />
 
       {/* Payment Modal */}
       <PaymentModal

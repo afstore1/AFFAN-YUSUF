@@ -53,7 +53,7 @@ interface PosContextType {
   updateUser: (id: string, updates: Partial<UserAccount>) => { success: boolean; message: string };
   deleteUser: (id: string) => { success: boolean; message: string };
   // Product methods
-  addProduct: (productData: Omit<Product, 'id'>) => { success: boolean; message: string };
+  addProduct: (productData: Omit<Product, 'id'>) => { success: boolean; message: string; product?: Product };
   updateProduct: (id: string, updates: Partial<Product>) => { success: boolean; message: string };
   deleteProduct: (id: string) => { success: boolean; message: string };
   adjustStock: (id: string, deltaAmount: number) => void;
@@ -675,7 +675,7 @@ export const PosProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   // Product Management directly to Firestore
-  const addProduct = (productData: Omit<Product, 'id'>): { success: boolean; message: string } => {
+  const addProduct = (productData: Omit<Product, 'id'>): { success: boolean; message: string; product?: Product } => {
     const codeClean = productData.code.trim();
     if (codeClean && products.some(p => p.code.toLowerCase() === codeClean.toLowerCase())) {
       return { success: false, message: `Kode / Barcode "${codeClean}" sudah digunakan barang lain.` };
@@ -700,7 +700,7 @@ export const PosProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     );
 
     sound.playSuccess(settings.enableSound);
-    return { success: true, message: `Barang "${newProduct.name}" berhasil disimpan ke Cloud Realtime.` };
+    return { success: true, message: `Barang "${newProduct.name}" berhasil disimpan ke Cloud Realtime.`, product: newProduct };
   };
 
   const updateProduct = (id: string, updates: Partial<Product>): { success: boolean; message: string } => {
