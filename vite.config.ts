@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import fs from 'fs';
 import { defineConfig, Plugin } from 'vite';
+import { analyzeDistributorReceipt } from './server/scanReceipt';
 
 function afstoreApiPlugin(): Plugin {
   const DATA_DIR = path.resolve(__dirname, 'data');
@@ -120,6 +121,56 @@ function afstoreApiPlugin(): Plugin {
         res.statusCode = 500;
         res.end(JSON.stringify({ success: false, message: err?.message }));
       }
+      return;
+    }
+
+    if (url === '/api/scan-receipt' && req.method === 'POST') {
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      const MAX_BYTES = 25 * 1024 * 1024;
+      let tooLarge = false;
+
+      req.on('data', (chunk: Buffer) => {
+        if (tooLarge) return;
+        totalBytes += chunk.length;
+        if (totalBytes > MAX_BYTES) {
+          tooLarge = true;
+          res.statusCode = 413;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ success: false, message: 'Ukuran foto terlalu besar (maks. 12 MB).' }));
+          return;
+        }
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      });
+
+      req.on('end', async () => {
+        if (tooLarge) return;
+        res.setHeader('Content-Type', 'application/json');
+        try {
+          const bodyData = Buffer.concat(chunks).toString('utf-8');
+          const body = JSON.parse(bodyData || '{}');
+          const result = await analyzeDistributorReceipt({
+            imageBase64: body.imageBase64,
+            mimeType: body.mimeType,
+            existingCategories: Array.isArray(body.existingCategories) ? body.existingCategories : [],
+          });
+          res.end(JSON.stringify({ success: true, data: result }));
+        } catch (error: any) {
+          console.error('[AFSTORE API] Error in /api/scan-receipt:', error);
+          const statusCode = Number(error?.status) || Number(error?.statusCode) || 500;
+          const rawMsg = error?.message || 'Gagal membaca foto struk pembelanjaan.';
+          let friendlyMessage = rawMsg;
+
+          if (statusCode === 403 || /PERMISSION_DENIED|API_KEY_INVALID/i.test(rawMsg)) {
+            friendlyMessage = 'Kunci API Gemini tidak valid atau belum memiliki akses. Silakan periksa di Settings > Secrets.';
+          } else if (statusCode === 429 || /RESOURCE_EXHAUSTED/i.test(rawMsg)) {
+            friendlyMessage = 'Batas kuota pembacaan struk sedang penuh (429). Silakan coba lagi beberapa saat atau periksa paket API key di Settings > Secrets.';
+          }
+
+          res.statusCode = statusCode >= 400 && statusCode < 600 ? statusCode : 500;
+          res.end(JSON.stringify({ success: false, message: friendlyMessage }));
+        }
+      });
       return;
     }
 

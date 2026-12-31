@@ -9,6 +9,7 @@ import {
   INITIAL_TRANSACTIONS, 
   INITIAL_STOCK_PURCHASES 
 } from './src/data/initialData';
+import { analyzeDistributorReceipt } from './server/scanReceipt';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -152,6 +153,35 @@ app.post('/api/reset', (req, res) => {
     return res.json({ success: true, message: 'Database server berhasil direset ke bawaan.' });
   }
   return res.status(500).json({ success: false, message: 'Gagal mereset database server.' });
+});
+
+// POST scan distributor receipt photo using server-side Gemini Interactions API
+app.post('/api/scan-receipt', async (req, res) => {
+  try {
+    const { imageBase64, mimeType, existingCategories } = req.body || {};
+    const result = await analyzeDistributorReceipt({
+      imageBase64,
+      mimeType,
+      existingCategories: Array.isArray(existingCategories) ? existingCategories : [],
+    });
+    return res.json({ success: true, data: result });
+  } catch (error: any) {
+    console.error('[AFSTORE Server] Error in /api/scan-receipt:', error);
+    const statusCode = Number(error?.status) || Number(error?.statusCode) || 500;
+    const rawMsg = error?.message || 'Gagal membaca foto struk pembelanjaan.';
+    let friendlyMessage = rawMsg;
+
+    if (statusCode === 403 || /PERMISSION_DENIED|API_KEY_INVALID/i.test(rawMsg)) {
+      friendlyMessage = 'Kunci API Gemini tidak valid atau belum memiliki akses. Silakan periksa di Settings > Secrets.';
+    } else if (statusCode === 429 || /RESOURCE_EXHAUSTED/i.test(rawMsg)) {
+      friendlyMessage = 'Batas kuota pembacaan struk sedang penuh (429). Silakan coba lagi beberapa saat atau periksa paket API key di Settings > Secrets.';
+    }
+
+    return res.status(statusCode >= 400 && statusCode < 600 ? statusCode : 500).json({
+      success: false,
+      message: friendlyMessage,
+    });
+  }
 });
 
 // Setup Vite middleware in dev or static files in production

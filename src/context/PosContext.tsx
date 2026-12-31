@@ -12,7 +12,8 @@ import {
   deleteDoc, 
   onSnapshot,
   getDocs,
-  getDoc
+  getDoc,
+  writeBatch
 } from 'firebase/firestore';
 import { 
   signInWithPopup, 
@@ -57,6 +58,21 @@ interface PosContextType {
   deleteProduct: (id: string) => { success: boolean; message: string };
   adjustStock: (id: string, deltaAmount: number) => void;
   updateProductStock: (id: string, newStock: number) => { success: boolean; message: string };
+  bulkImportProducts: (
+    items: Array<{
+      mode: 'create' | 'restock' | 'overwrite';
+      existingProductId?: string;
+      code: string;
+      name: string;
+      category: string;
+      costPrice: number;
+      price: number;
+      stock: number;
+      unit: string;
+      minStockAlert?: number;
+      description?: string;
+    }>
+  ) => Promise<{ success: boolean; added: number; updated: number; message: string }>;
   // Cart methods
   addToCart: (product: Product, quantity?: number) => void;
   updateCartQuantity: (productId: string, quantity: number) => void;
@@ -670,7 +686,7 @@ export const PosProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const newProduct: Product = {
       ...productData,
-      id: `prod-${Date.now()}`,
+      id: `prod-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
       price: roundedPrice,
       costPrice: roundedCost,
       imageUrl: productData.imageUrl || '',
@@ -751,6 +767,140 @@ export const PosProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     sound.playSuccess(settings.enableSound);
     return { success: true, message: `Stok "${target.name}" berhasil diubah menjadi ${validStock} ${target.unit} di Cloud Realtime.` };
+  };
+
+  // Bulk Import / Upsert Products (Excel Import & Distributor Receipt Scanner)
+  const bulkImportProducts = async (
+    items: Array<{
+      mode: 'create' | 'restock' | 'overwrite';
+      existingProductId?: string;
+      code: string;
+      name: string;
+      category: string;
+      costPrice: number;
+      price: number;
+      stock: number;
+      unit: string;
+      minStockAlert?: number;
+      description?: string;
+    }>
+  ): Promise<{ success: boolean; added: number; updated: number; message: string }> => {
+    if (!items || items.length === 0) {
+      return { success: false, added: 0, updated: 0, message: 'Tidak ada barang yang dipilih untuk disimpan.' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const baseTs = Date.now();
+    const nextProducts = [...products];
+    const usedCodes = new Set(nextProducts.map(p => p.code.trim().toLowerCase()));
+    const toWrite: Product[] = [];
+    let added = 0;
+    let updated = 0;
+
+    items.forEach((item, idx) => {
+      const cleanName = item.name.trim();
+      if (!cleanName) return;
+
+      const cleanCategory = item.category.trim() || 'Sembako';
+      const cleanUnit = item.unit.trim() || 'pcs';
+      const roundedPrice = Math.max(0, Math.round(item.price || 0));
+      const roundedCost = Math.max(0, Math.round(item.costPrice || 0));
+      const cleanQty = Math.max(0, Math.round(item.stock || 0));
+      const minAlert = Math.max(1, Math.round(item.minStockAlert ?? 5));
+
+      let targetIdx = -1;
+      if (item.mode !== 'create') {
+        if (item.existingProductId) {
+          targetIdx = nextProducts.findIndex(p => p.id === item.existingProductId);
+        }
+        if (targetIdx === -1 && item.code.trim()) {
+          const codeLower = item.code.trim().toLowerCase();
+          targetIdx = nextProducts.findIndex(p => p.code.trim().toLowerCase() === codeLower);
+        }
+      }
+
+      if (targetIdx !== -1 && (item.mode === 'restock' || item.mode === 'overwrite')) {
+        const current = nextProducts[targetIdx];
+        const nextStock = item.mode === 'restock' ? Math.max(0, current.stock + cleanQty) : cleanQty;
+        const updatedProd: Product = {
+          ...current,
+          name: item.mode === 'overwrite' ? cleanName : current.name,
+          category: item.mode === 'overwrite' ? cleanCategory : current.category,
+          costPrice: roundedCost > 0 ? roundedCost : current.costPrice,
+          price: roundedPrice > 0 ? roundedPrice : current.price,
+          stock: nextStock,
+          unit: item.mode === 'overwrite' ? cleanUnit : (current.unit || cleanUnit),
+          minStockAlert: item.mode === 'overwrite' ? minAlert : (current.minStockAlert || minAlert),
+          description: item.description !== undefined ? item.description : (current.description || ''),
+          updatedAt: nowIso,
+        };
+        nextProducts[targetIdx] = updatedProd;
+        toWrite.push(updatedProd);
+        updated += 1;
+      } else {
+        // Ensure unique code for new product
+        let candidateCode = item.code.trim() || `BRG-${String(baseTs + idx).slice(-5)}`;
+        let suffix = 1;
+        while (usedCodes.has(candidateCode.toLowerCase())) {
+          candidateCode = `${item.code.trim() || 'BRG'}-${suffix}`;
+          suffix += 1;
+        }
+        usedCodes.add(candidateCode.toLowerCase());
+
+        const newProd: Product = {
+          id: `prod-${baseTs}-${idx}-${Math.floor(Math.random() * 10000)}`,
+          code: candidateCode,
+          name: cleanName,
+          category: cleanCategory,
+          price: roundedPrice,
+          costPrice: roundedCost,
+          stock: cleanQty,
+          unit: cleanUnit,
+          minStockAlert: minAlert,
+          imageUrl: '',
+          description: item.description || '',
+          updatedAt: nowIso,
+        };
+        nextProducts.unshift(newProd);
+        toWrite.push(newProd);
+        added += 1;
+      }
+    });
+
+    if (toWrite.length === 0) {
+      return { success: false, added: 0, updated: 0, message: 'Tidak ada data barang valid yang dapat disimpan.' };
+    }
+
+    // Optimistic state update
+    setProducts(nextProducts);
+
+    try {
+      // Commit to Firestore in chunks of 400 (Firestore batch limit is 500)
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < toWrite.length; i += CHUNK_SIZE) {
+        const batch = writeBatch(db);
+        const slice = toWrite.slice(i, i + CHUNK_SIZE);
+        slice.forEach(prod => {
+          batch.set(doc(db, 'products', prod.id), sanitizeForFirestore(prod));
+        });
+        await batch.commit();
+      }
+      sound.playSuccess(settings.enableSound);
+      return {
+        success: true,
+        added,
+        updated,
+        message: `Berhasil menyimpan ke Cloud: ${added} barang baru ditambahkan${updated > 0 ? ` dan ${updated} barang diperbarui` : ''}.`,
+      };
+    } catch (error: any) {
+      console.error('Bulk import Firestore error:', error);
+      return {
+        success: false,
+        added,
+        updated,
+        message: `Sebagian data mungkin belum tersimpan ke Cloud: ${error?.message || 'Terjadi kesalahan.'}`,
+      };
+    }
   };
 
   // Cart Management
@@ -1098,6 +1248,7 @@ export const PosProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         deleteProduct,
         adjustStock,
         updateProductStock,
+        bulkImportProducts,
         addToCart,
         updateCartQuantity,
         removeFromCart,

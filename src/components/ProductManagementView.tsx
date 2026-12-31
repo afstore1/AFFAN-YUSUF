@@ -16,8 +16,13 @@ import {
   X,
   AlertTriangle,
   Sparkles,
-  Link as LinkIcon
+  Link as LinkIcon,
+  FileSpreadsheet,
+  Camera,
+  CheckCircle2
 } from 'lucide-react';
+import { ExcelImportModal } from './ExcelImportModal';
+import { ReceiptScannerModal } from './ReceiptScannerModal';
 
 export const ProductManagementView: React.FC = () => {
   const { currentUser, products, addProduct, updateProduct, deleteProduct, adjustStock } = usePos();
@@ -32,6 +37,14 @@ export const ProductManagementView: React.FC = () => {
   // Modal Add / Edit Product
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [isExcelModalOpen, setIsExcelModalOpen] = useState(false);
+  const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState('');
+
+  const showFeedback = (msg: string) => {
+    setActionFeedback(msg);
+    setTimeout(() => setActionFeedback(''), 5000);
+  };
 
   // Form Fields
   const [formCode, setFormCode] = useState('');
@@ -258,17 +271,39 @@ export const ProductManagementView: React.FC = () => {
           </div>
         </div>
 
-        {/* Action Button: Tambah Barang Baru (Super Admin only) */}
-        <div>
+        {/* Action Buttons: Excel, Foto Struk, Tambah Barang Baru (Super Admin only) */}
+        <div className="flex flex-wrap items-center gap-2">
           {isSuperAdmin ? (
-            <button
-              type="button"
-              onClick={handleOpenAddModal}
-              className="flex items-center gap-2 px-4 py-2.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-purple-600/30 transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Tambah Barang Baru</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setIsExcelModalOpen(true)}
+                className="flex items-center gap-2 px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-emerald-600/20 transition cursor-pointer"
+                title="Download format Microsoft Excel & import daftar barang"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>Import Excel</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsReceiptModalOpen(true)}
+                className="flex items-center gap-2 px-3.5 py-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-sky-600/20 transition cursor-pointer"
+                title="Foto struk pembelanjaan dari distributor untuk input otomatis"
+              >
+                <Camera className="w-4 h-4" />
+                <span>Foto Struk Distributor</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenAddModal}
+                className="flex items-center gap-2 px-4 py-2.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-purple-600/30 transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Tambah Barang Baru</span>
+              </button>
+            </>
           ) : (
             <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-400 text-xs">
               <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -277,6 +312,23 @@ export const ProductManagementView: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Feedback Toast */}
+      {actionFeedback && (
+        <div className="p-3.5 bg-emerald-950/90 border border-emerald-700 rounded-xl text-xs sm:text-sm text-emerald-200 flex items-center justify-between gap-3 shadow-lg">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{actionFeedback}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionFeedback('')}
+            className="text-emerald-300 hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Role Notice for Anggota */}
       {!isSuperAdmin && (
@@ -809,6 +861,22 @@ export const ProductManagementView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Modal: Import Barang dari Microsoft Excel */}
+      <ExcelImportModal
+        isOpen={isExcelModalOpen}
+        onClose={() => setIsExcelModalOpen(false)}
+        existingCategories={existingCategories}
+        onSuccess={showFeedback}
+      />
+
+      {/* Modal: Scan / Foto Struk Pembelanjaan Distributor */}
+      <ReceiptScannerModal
+        isOpen={isReceiptModalOpen}
+        onClose={() => setIsReceiptModalOpen(false)}
+        existingCategories={existingCategories}
+        onSuccess={showFeedback}
+      />
 
     </div>
   );
